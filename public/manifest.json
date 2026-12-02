@@ -1,0 +1,9 @@
+{
+  "name": "Tech Output Trainer - エンジニアリング知識アウトプット定着アプリ",
+  "short_name": "Tech Output",
+  "description": "エンジニアリング仕様・アーキテクチャ知識のアウトプット定着アプリ",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#020617"
+}
