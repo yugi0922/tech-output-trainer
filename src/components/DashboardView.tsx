@@ -280,17 +280,29 @@ export function DashboardView({
 
           <button
             onClick={() => onStartQuiz({ type: "quick5" })}
-            className="group flex flex-col justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-left transition hover:border-emerald-400/60 hover:bg-emerald-500/15"
+            disabled={stats.dueCount + stats.unseenCount === 0}
+            className={cn(
+              "group flex flex-col justify-between rounded-xl border p-4 text-left transition",
+              stats.dueCount + stats.unseenCount > 0
+                ? "border-emerald-500/30 bg-emerald-500/10 hover:border-emerald-400/60 hover:bg-emerald-500/15"
+                : "cursor-not-allowed border-slate-800/70 bg-slate-900/40 opacity-50"
+            )}
           >
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                 <Flame className="h-4 w-4" />
                 隙間時間5問ドリル
               </span>
-              <Play className="h-4 w-4 text-emerald-300 transition group-hover:translate-x-0.5" />
+              {stats.dueCount + stats.unseenCount > 0 ? (
+                <Play className="h-4 w-4 text-emerald-300 transition group-hover:translate-x-0.5" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              )}
             </div>
             <p className="mt-2 text-xs text-slate-400">
-              弱点・復習・未学習を優先して5問を自動ピックアップ
+              {stats.dueCount + stats.unseenCount > 0
+                ? "復習期限が来た問題・未学習から最大5問（復習待ちは除外）"
+                : "今の復習・未学習はすべて完了！次回期限まで待機中です"}
             </p>
           </button>
 
@@ -381,7 +393,9 @@ export function DashboardView({
                         {cat.averageMastery}%
                       </span>
                       <div className="text-[11px] text-slate-500">
-                        {cat.masteredCount}/{cat.totalQuestions} 定着
+                        全{cat.totalQuestions}問 / 未学習{" "}
+                        {cat.totalQuestions - cat.answeredCount} / 定着{" "}
+                        {cat.masteredCount}
                       </div>
                     </div>
                   </div>

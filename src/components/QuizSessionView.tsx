@@ -5,9 +5,12 @@ import {
   ArrowLeft,
   BookMarked,
   CheckCircle2,
+  Compass,
   ExternalLink,
+  HelpCircle,
   Keyboard,
   Lightbulb,
+  Search,
   Sparkles,
   Trophy,
   XCircle,
@@ -78,6 +81,7 @@ export function QuizSessionView({
   const [blankAnswers, setBlankAnswers] = useState<Record<string, string>>({});
   const [activeBlankId, setActiveBlankId] = useState<string | null>(null);
   const [freeTextMode, setFreeTextMode] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [sessionResults, setSessionResults] = useState<
@@ -192,6 +196,7 @@ export function QuizSessionView({
     setSelectedOptionIds([]);
     setBlankAnswers({});
     setActiveBlankId(null);
+    setShowHint(false);
     setSubmitted(false);
     setIsCorrect(false);
   }
@@ -400,7 +405,7 @@ export function QuizSessionView({
         )}
 
         {/* Prompt */}
-        <div className="mb-6">
+        <div className="mb-5">
           {question.type === "fill_in_blank" ? (
             renderFillInBlankPrompt()
           ) : (
@@ -409,6 +414,65 @@ export function QuizSessionView({
             </p>
           )}
         </div>
+
+        {/* Thinking Hint & Research Guide (Before Submitting) */}
+        {!submitted &&
+          (question.hint ||
+            (question.searchKeywords && question.searchKeywords.length > 0)) && (
+            <div className="mb-6">
+              <button
+                type="button"
+                onClick={() => setShowHint((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
+                {showHint
+                  ? "ヒント・調べる道しるべを閉じる"
+                  : "考えるヒント・調べる道しるべを見る"}
+              </button>
+
+              {showHint && (
+                <div className="mt-2.5 space-y-3 rounded-xl border border-amber-500/25 bg-amber-950/20 p-4 text-xs leading-relaxed text-slate-200">
+                  {question.hint && (
+                    <div>
+                      <div className="mb-1 flex items-center gap-1.5 font-semibold text-amber-300">
+                        <Lightbulb className="h-3.5 w-3.5" />
+                        思考のヒント
+                      </div>
+                      <p className="text-slate-300">{question.hint}</p>
+                    </div>
+                  )}
+
+                  {question.searchKeywords &&
+                    question.searchKeywords.length > 0 && (
+                      <div className="border-t border-amber-500/15 pt-2.5">
+                        <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-sky-300">
+                          <Compass className="h-3.5 w-3.5" />
+                          分からないときに調べる道しるべ（タップで検索）
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {question.searchKeywords.map((kw, i) => (
+                            <a
+                              key={i}
+                              href={`https://www.google.com/search?q=${encodeURIComponent(
+                                kw
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/20"
+                            >
+                              <Search className="h-3 w-3" />
+                              {kw}
+                              <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </div>
+              )}
+            </div>
+          )}
 
         {/* Interactive Input Area */}
         {(question.type === "single_choice" ||
@@ -627,15 +691,29 @@ export function QuizSessionView({
             </div>
 
             {/* Explanation Body */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm leading-relaxed text-slate-300">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
-                <BookMarked className="h-4 w-4" />
-                解説
+            <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm leading-relaxed text-slate-300">
+              {question.whyItMatters && (
+                <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-3.5">
+                  <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-violet-300">
+                    <Compass className="h-4 w-4" />
+                    なぜこの仕組みが必要なのか（背景・エッセンス）
+                  </div>
+                  <p className="text-xs leading-relaxed text-violet-100/90 sm:text-sm">
+                    {question.whyItMatters}
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+                  <BookMarked className="h-4 w-4" />
+                  解説
+                </div>
+                <p>{question.explanation}</p>
               </div>
-              <p>{question.explanation}</p>
 
               {question.keyTakeaway && (
-                <div className="mt-4 flex items-start gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
+                <div className="flex items-start gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
                   <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
                   <div>
                     <span className="font-semibold">実務ポイント: </span>
@@ -644,29 +722,50 @@ export function QuizSessionView({
                 </div>
               )}
 
-              {question.references && question.references.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {question.references.map((ref, i) =>
-                    ref.url ? (
+              {((question.searchKeywords && question.searchKeywords.length > 0) ||
+                (question.references && question.references.length > 0)) && (
+                <div className="border-t border-slate-800/80 pt-3">
+                  <div className="mb-2 text-[11px] font-medium text-slate-400">
+                    さらに深掘りする（検索・参照仕様）
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {question.searchKeywords?.map((kw, i) => (
                       <a
-                        key={i}
-                        href={ref.url}
+                        key={`kw-${i}`}
+                        href={`https://www.google.com/search?q=${encodeURIComponent(
+                          kw
+                        )}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400 hover:text-indigo-300"
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-200 transition hover:bg-sky-500/20"
                       >
-                        {ref.title}
-                        <ExternalLink className="h-3 w-3" />
+                        <Search className="h-3 w-3" />
+                        {kw}
+                        <ExternalLink className="h-2.5 w-2.5 opacity-70" />
                       </a>
-                    ) : (
-                      <span
-                        key={i}
-                        className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400"
-                      >
-                        {ref.title}
-                      </span>
-                    )
-                  )}
+                    ))}
+                    {question.references?.map((ref, i) =>
+                      ref.url ? (
+                        <a
+                          key={`ref-${i}`}
+                          href={ref.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400 hover:text-indigo-300"
+                        >
+                          {ref.title}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        <span
+                          key={`ref-${i}`}
+                          className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400"
+                        >
+                          {ref.title}
+                        </span>
+                      )
+                    )}
+                  </div>
                 </div>
               )}
             </div>

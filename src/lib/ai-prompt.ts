@@ -1,13 +1,19 @@
 export const AI_GENERATION_PROMPT = `あなたはソフトウェアアーキテクチャおよびエンジニアリング教育の専門家です。
 以下の「学習対象テーマ / 記事 / メモ」から、学習アプリ「Tech Output Trainer」でインポート可能な問題集JSONを作成してください。
 
+# 教育方針（最重要）
+- 単なる一問一答の暗記問題ではなく、**「なぜその仕組みが必要なのか」「どんな課題や事故を防ぐために生まれたのか（設計思想のエッセンス）」** を理解させる問題を中心にしてください。
+- 各問題に必ず以下の3つを付けてください：
+  1. \`hint\`: 答えを直接言わず、どう考えれば導けるかの「思考のヒント」
+  2. \`whyItMatters\`: なぜその仕組みが必要なのか・背景にある本質的な課題（1〜2文）
+  3. \`searchKeywords\`: 分からなかったときに自力で調べるための「検索キーワードの道しるべ」（2〜3個）
+
 # 出力ルール
 - 必ず **有効なJSONのみ** を出力してください（前後の挨拶やMarkdownの補足説明は不要です）。
-- カテゴリ（categories）は3〜6個に整理し、レーダーチャートでスキルバランスが可視化できるようにしてください。
+- カテゴリ（categories）は3〜6個に整理し、各カテゴリ最低4〜6問（合計20〜30問程度）作成してください。
 - 問題（questions）は「単一選択（single_choice）」「複数選択（multiple_choice）」「穴埋め（fill_in_blank）」をバランスよく混ぜてください。
-- アーキテクチャや通信フローが絡む問題では、積極的に \`mermaidDiagram\`（Mermaidの sequenceDiagram や flowchart）を含め、空欄箇所を \`???\` とすると効果的です。
-- 穴埋め問題（fill_in_blank）では、\`prompt\` 内に \`{{1}}\`, \`{{2}}\` のようにプレースホルダーを書き、\`blanks\` 配列の \`id\` ("1", "2"...) と対応させてください。スマホで解きやすいよう \`choices\`（正解を含む3〜4個の選択肢）を必ず入れてください。
-- 解説（explanation）は「なぜ正解か／なぜ他が不正解か」を簡潔かつ実務視点で書いてください。
+- アーキテクチャや通信フローが絡む問題では、積極的に \`mermaidDiagram\`（Mermaidの sequenceDiagram や flowchart）を含め、空欄箇所を \`???\` としてください。
+- 穴埋め問題（fill_in_blank）では、\`prompt\` 内に \`{{1}}\`, \`{{2}}\` のようにプレースホルダーを書き、\`blanks\` 配列の \`id\` ("1", "2"...) と対応させ、スマホで解きやすいよう \`choices\`（正解を含む3〜4個）を必ず入れてください。
 
 # JSONスキーマ
 {
@@ -28,12 +34,15 @@ export const AI_GENERATION_PROMPT = `あなたはソフトウェアアーキテ�
       "title": "問題の短い見出し",
       "prompt": "問題文",
       "mermaidDiagram": "sequenceDiagram\\n  Client->>Server: Request (???)",
+      "hint": "答えを言わず、思考の切り口を提示するヒント",
+      "searchKeywords": ["調べるべきキーワード1", "RFC XXXX キーワード2"],
       "options": [
         { "id": "a", "text": "選択肢A" },
         { "id": "b", "text": "選択肢B" }
       ],
       "correctOptionIds": ["a"],
-      "explanation": "詳しい解説",
+      "whyItMatters": "なぜこの仕組みが必要なのか・背景にある設計課題",
+      "explanation": "なぜ正解か／なぜ他が不正解かの詳しい解説",
       "keyTakeaway": "実務で覚えておくべき要点1行",
       "references": [{ "title": "RFC XXXX" }]
     },
@@ -44,6 +53,8 @@ export const AI_GENERATION_PROMPT = `あなたはソフトウェアアーキテ�
       "difficulty": "intermediate",
       "title": "穴埋め問題の見出し",
       "prompt": "クライアントは {{1}} を生成し、ハッシュ化した {{2}} を認可リクエストに含める。",
+      "hint": "秘密の値そのものは最初に送らず、ハッシュ値だけを先に預けるイメージで考えよう。",
+      "searchKeywords": ["PKCE code_verifier code_challenge", "RFC 7636"],
       "blanks": [
         {
           "id": "1",
@@ -58,6 +69,7 @@ export const AI_GENERATION_PROMPT = `あなたはソフトウェアアーキテ�
           "choices": ["code_challenge", "code_verifier", "client_secret", "id_token"]
         }
       ],
+      "whyItMatters": "認可コードが途中で横取りされても、正規クライアント以外がトークン交換できないようにするため。",
       "explanation": "詳しい解説",
       "keyTakeaway": "要点1行"
     }
@@ -102,6 +114,11 @@ export const SAMPLE_IMPORT_JSON = JSON.stringify(
         title: "no-cache と no-store の違い",
         prompt:
           "個人情報を含むAPIレスポンスを、ブラウザにもCDNにも一切保存させたくない場合、最も適切な Cache-Control ディレクティブはどれか？",
+        hint: "「キャッシュを一切保存（store）しない」のか、「保存はするが使う前に確認する」のか、英単語のニュアンスに注目してみよう。",
+        searchKeywords: [
+          "Cache-Control no-cache no-store 違い",
+          "RFC 9111 Cache-Control",
+        ],
         options: [
           { id: "a", text: "Cache-Control: no-cache" },
           { id: "b", text: "Cache-Control: no-store" },
@@ -109,6 +126,8 @@ export const SAMPLE_IMPORT_JSON = JSON.stringify(
           { id: "d", text: "Cache-Control: must-revalidate" },
         ],
         correctOptionIds: ["b"],
+        whyItMatters:
+          "名前に反して no-cache はディスクやメモリに保存されるため、共有PCやCDNで個人情報漏洩の原因になることがある。",
         explanation:
           "no-cache は「キャッシュ自体は保存するが、利用前に必ずオリジンへ再検証する」という意味です。一切保存させないためには no-store を指定する必要があります。",
         keyTakeaway:
@@ -124,7 +143,12 @@ export const SAMPLE_IMPORT_JSON = JSON.stringify(
         prompt:
           "キャッシュの有効期限が切れた際、クライアントは以前受け取った ETag の値を {{1}} ヘッダーに載せて送信する。サーバー側でリソースが未変更であれば、ボディを省いたステータスコード {{2}} を返す。",
         mermaidDiagram:
-          "sequenceDiagram\n  participant C as Client\n  participant S as Origin Server\n  C->>S: GET /api/items (???: \"v1-abc\")\n  S-->>C: ??? Not Modified",
+          'sequenceDiagram\n  participant C as Client\n  participant S as Origin Server\n  C->>S: GET /api/items (???: "v1-abc")\n  S-->>C: ??? Not Modified',
+        hint: "「もし一致しなかったら（新しい中身を返して）」という条件を表すHTTPリクエストヘッダー名と、「変更なし」の3xx番台コードを思い出そう。",
+        searchKeywords: [
+          "HTTP ETag If-None-Match 304",
+          "条件付きリクエスト RFC 9110",
+        ],
         blanks: [
           {
             id: "1",
@@ -144,6 +168,8 @@ export const SAMPLE_IMPORT_JSON = JSON.stringify(
             choices: ["304", "204", "200", "412"],
           },
         ],
+        whyItMatters:
+          "データが変わっていないのに毎回大きなJSONや画像を再転送すると帯域とレイテンシが無駄になるため、差分確認だけで済ませる仕組み。",
         explanation:
           "ETagに対する条件付きリクエストでは If-None-Match ヘッダーを使用します。一致すればオリジンは 304 Not Modified を返し、ペイロード転送を省略できます。",
         keyTakeaway:
@@ -158,6 +184,11 @@ export const SAMPLE_IMPORT_JSON = JSON.stringify(
         title: "共有キャッシュ（CDN）での安全なキャッシュ制御",
         prompt:
           "ログインユーザー固有のダッシュボードデータを返すレスポンスについて、CDN（共有キャッシュ）に誤ってキャッシュされ他ユーザーへ漏洩するのを防ぐために有効な設計をすべて選べ。",
+        hint: "「個人のブラウザ（private）だけに許可する」「そもそも保存させない」「CDNのキャッシュキー設計」の3つの防御層で考えよう。",
+        searchKeywords: [
+          "CDN 個人情報 キャッシュ漏洩 対策",
+          "Cache-Control private 共有キャッシュ",
+        ],
         options: [
           { id: "a", text: "Cache-Control: private を指定する" },
           { id: "b", text: "Cache-Control: no-store を指定する" },
@@ -168,6 +199,8 @@ export const SAMPLE_IMPORT_JSON = JSON.stringify(
           },
         ],
         correctOptionIds: ["a", "b", "d"],
+        whyItMatters:
+          "CDNのキャッシュ設定ミスは「AさんのマイページがBさんに表示される」という重大な情報漏洩インシデントの典型原因になる。",
         explanation:
           "private はブラウザなどのプライベートキャッシュのみ許可し共有キャッシュへの保存を禁止します。機密性が高い場合は no-store が最も安全です。またCDNのキャッシュキー設定でも認証付きリクエストを除外する多層防御が重要です。",
         keyTakeaway:

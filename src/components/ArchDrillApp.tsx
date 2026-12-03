@@ -140,18 +140,25 @@ export function ArchDrillApp() {
         .filter((q) => !progressMap[makeProgressKey(selectedCourse.id, q.id)])
         .slice(0, 5);
     } else if (mode.type === "quick5") {
-      const scored = qs.map((q) => {
+      // Only pick due-for-review or unseen questions (skip recently mastered ones waiting for next SRS date)
+      const eligible = qs.filter((q) => {
         const p = progressMap[makeProgressKey(selectedCourse.id, q.id)];
-        let priority = 0;
-        if (p && isDueForReview(p, now)) priority = 300 - p.masteryScore;
-        else if (!p) priority = 200;
-        else priority = 100 - p.masteryScore;
+        return !p || isDueForReview(p, now);
+      });
+      const scored = eligible.map((q) => {
+        const p = progressMap[makeProgressKey(selectedCourse.id, q.id)];
+        const priority = p ? 300 - p.masteryScore : 200;
         return { q, priority: priority + Math.random() * 10 };
       });
       scored.sort((a, b) => b.priority - a.priority);
       picked = scored.slice(0, 5).map((s) => s.q);
     } else if (mode.type === "category") {
-      picked = qs.filter((q) => q.categoryId === mode.categoryId);
+      const catQs = qs.filter((q) => q.categoryId === mode.categoryId);
+      const dueOrUnseen = catQs.filter((q) => {
+        const p = progressMap[makeProgressKey(selectedCourse.id, q.id)];
+        return !p || isDueForReview(p, now);
+      });
+      picked = dueOrUnseen.length > 0 ? dueOrUnseen : catQs;
     } else {
       picked = [...qs];
     }
