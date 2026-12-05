@@ -46,15 +46,15 @@ const DIFFICULTY_LABELS: Record<
   { label: string; className: string }
 > = {
   basic: {
-    label: "基礎",
+    label: "初級",
     className: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
   },
   intermediate: {
-    label: "標準",
+    label: "中級",
     className: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30",
   },
   advanced: {
-    label: "実践・設計",
+    label: "上級",
     className: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
   },
 };
