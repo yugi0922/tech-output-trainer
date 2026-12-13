@@ -7,10 +7,15 @@ import {
   CheckCircle2,
   Compass,
   ExternalLink,
+  Eye,
   HelpCircle,
   Keyboard,
   Lightbulb,
+  Link2,
+  ListOrdered,
+  RotateCcw,
   Search,
+  ShieldAlert,
   Sparkles,
   Trophy,
   XCircle,
@@ -38,6 +43,7 @@ interface QuizSessionViewProps {
     isCorrect: boolean,
     rating: ReviewRating
   ) => void;
+  onRetryQuestions: (retryQuestions: Question[]) => void;
   onExit: () => void;
 }
 
@@ -63,10 +69,40 @@ const TYPE_LABELS: Record<Question["type"], string> = {
   single_choice: "単一選択",
   multiple_choice: "複数選択",
   fill_in_blank: "穴埋め",
+  ordering: "フロー並べ替え",
+  spot_flaw: "脆弱性・設計レビュー",
+  matching: "対応づけ",
+  self_check: "アーキテクト思考カード",
 };
+
+const PAIR_BADGE_COLORS = [
+  "bg-indigo-500 text-white",
+  "bg-emerald-500 text-slate-950",
+  "bg-amber-400 text-slate-950",
+  "bg-sky-400 text-slate-950",
+  "bg-pink-500 text-white",
+];
 
 function normalizeText(value: string): string {
   return value.trim().toLowerCase();
+}
+
+function deterministicShuffle<T>(items: T[], seedStr: string): T[] {
+  const arr = [...items];
+  let seed = 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  // Avoid accidentally keeping exact original order if >= 2 items
+  if (arr.length >= 2 && arr.every((v, idx) => v === items[idx])) {
+    [arr[0], arr[1]] = [arr[1], arr[0]];
+  }
+  return arr;
 }
 
 export function QuizSessionView({
@@ -74,18 +110,32 @@ export function QuizSessionView({
   questions,
   progressMap,
   onRecordAnswer,
+  onRetryQuestions,
   onExit,
 }: QuizSessionViewProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
+  // Choice & Spot Flaw
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
+  // Fill-in-Blank
   const [blankAnswers, setBlankAnswers] = useState<Record<string, string>>({});
   const [activeBlankId, setActiveBlankId] = useState<string | null>(null);
   const [freeTextMode, setFreeTextMode] = useState(false);
+  // Ordering
+  const [orderedIds, setOrderedIds] = useState<string[]>([]);
+  // Matching: map leftId -> rightId
+  const [activeLeftId, setActiveLeftId] = useState<string | null>(null);
+  const [matchedRightByLeft, setMatchedRightByLeft] = useState<
+    Record<string, string>
+  >({});
+  // Self-Check
+  const [revealedCheckPoints, setRevealedCheckPoints] = useState(false);
+  const [checkedPointIndices, setCheckedPointIndices] = useState<number[]>([]);
+
   const [showHint, setShowHint] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [sessionResults, setSessionResults] = useState<
-    Array<{ questionId: string; isCorrect: boolean }>
+    Array<{ question: Question; isCorrect: boolean }>
   >([]);
 
   const isFinished = currentIndex >= questions.length;
@@ -99,7 +149,23 @@ export function QuizSessionView({
     );
   }, [course.categories, question]);
 
-  // Initialize active blank when question changes
+  const shuffledSequenceItems = useMemo(() => {
+    if (!question || question.type !== "ordering" || !question.sequenceItems) {
+      return [];
+    }
+    return deterministicShuffle(question.sequenceItems, question.id);
+  }, [question]);
+
+  const shuffledMatchingRights = useMemo(() => {
+    if (!question || question.type !== "matching" || !question.matchingPairs) {
+      return [];
+    }
+    return deterministicShuffle(
+      question.matchingPairs.map((p) => ({ id: p.id, text: p.right })),
+      question.id + "-right"
+    );
+  }, [question]);
+
   const effectiveActiveBlankId = useMemo(() => {
     if (!question || question.type !== "fill_in_blank" || !question.blanks) {
       return null;
@@ -120,7 +186,11 @@ export function QuizSessionView({
 
   const canSubmit = useMemo(() => {
     if (!question || submitted) return false;
-    if (question.type === "single_choice" || question.type === "multiple_choice") {
+    if (
+      question.type === "single_choice" ||
+      question.type === "multiple_choice" ||
+      question.type === "spot_flaw"
+    ) {
       return selectedOptionIds.length > 0;
     }
     if (question.type === "fill_in_blank" && question.blanks) {
@@ -128,12 +198,36 @@ export function QuizSessionView({
         (b) => (blankAnswers[b.id] ?? "").trim().length > 0
       );
     }
+    if (question.type === "ordering" && question.sequenceItems) {
+      return orderedIds.length === question.sequenceItems.length;
+    }
+    if (question.type === "matching" && question.matchingPairs) {
+      return (
+        Object.keys(matchedRightByLeft).length === question.matchingPairs.length
+      );
+    }
+    if (question.type === "self_check") {
+      return revealedCheckPoints;
+    }
     return false;
-  }, [question, submitted, selectedOptionIds, blankAnswers]);
+  }, [
+    question,
+    submitted,
+    selectedOptionIds,
+    blankAnswers,
+    orderedIds,
+    matchedRightByLeft,
+    revealedCheckPoints,
+  ]);
 
   function handleOptionToggle(optionId: string) {
     if (submitted || !question) return;
     if (question.type === "single_choice") {
+      setSelectedOptionIds([optionId]);
+    } else if (
+      question.type === "spot_flaw" &&
+      (question.correctFlawIds?.length ?? 1) === 1
+    ) {
       setSelectedOptionIds([optionId]);
     } else {
       setSelectedOptionIds((prev) =>
@@ -148,8 +242,6 @@ export function QuizSessionView({
     if (submitted || !question?.blanks) return;
     const updated = { ...blankAnswers, [blankId]: choice };
     setBlankAnswers(updated);
-
-    // Move focus to next empty blank automatically
     const nextEmpty = question.blanks.find(
       (b) => b.id !== blankId && !updated[b.id]
     );
@@ -158,10 +250,63 @@ export function QuizSessionView({
     }
   }
 
+  function handleSequenceToggle(itemId: string) {
+    if (submitted) return;
+    setOrderedIds((prev) =>
+      prev.includes(itemId)
+        ? prev.filter((id) => id !== itemId)
+        : [...prev, itemId]
+    );
+  }
+
+  function handleMatchingLeftClick(leftId: string) {
+    if (submitted) return;
+    setActiveLeftId((prev) => (prev === leftId ? null : leftId));
+  }
+
+  function handleMatchingRightClick(rightId: string) {
+    if (submitted || !activeLeftId) return;
+    setMatchedRightByLeft((prev) => {
+      const next = { ...prev };
+      // Remove rightId if previously assigned to another leftId
+      for (const [lId, rId] of Object.entries(next)) {
+        if (rId === rightId) delete next[lId];
+      }
+      next[activeLeftId] = rightId;
+      return next;
+    });
+    // Auto-advance to next unmatched left item
+    if (question?.matchingPairs) {
+      const nextUnmatched = question.matchingPairs.find(
+        (p) => p.id !== activeLeftId && !matchedRightByLeft[p.id]
+      );
+      setActiveLeftId(nextUnmatched?.id ?? null);
+    }
+  }
+
+  function handleToggleCheckPoint(index: number) {
+    if (submitted) return;
+    setCheckedPointIndices((prev) =>
+      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
+    );
+  }
+
   function evaluateAnswer(): boolean {
     if (!question) return false;
-    if (question.type === "single_choice" || question.type === "multiple_choice") {
+    if (
+      question.type === "single_choice" ||
+      question.type === "multiple_choice"
+    ) {
       const expected = new Set(question.correctOptionIds ?? []);
+      const actual = new Set(selectedOptionIds);
+      if (expected.size !== actual.size) return false;
+      for (const id of expected) {
+        if (!actual.has(id)) return false;
+      }
+      return true;
+    }
+    if (question.type === "spot_flaw") {
+      const expected = new Set(question.correctFlawIds ?? []);
       const actual = new Set(selectedOptionIds);
       if (expected.size !== actual.size) return false;
       for (const id of expected) {
@@ -178,6 +323,22 @@ export function QuizSessionView({
         return accepted.includes(userVal);
       });
     }
+    if (question.type === "ordering" && question.sequenceItems) {
+      const expected = question.sequenceItems.map((i) => i.id);
+      return (
+        orderedIds.length === expected.length &&
+        orderedIds.every((id, idx) => id === expected[idx])
+      );
+    }
+    if (question.type === "matching" && question.matchingPairs) {
+      return question.matchingPairs.every(
+        (p) => matchedRightByLeft[p.id] === p.id
+      );
+    }
+    if (question.type === "self_check" && question.checkPoints) {
+      const threshold = Math.ceil(question.checkPoints.length * 0.65);
+      return checkedPointIndices.length >= threshold;
+    }
     return false;
   }
 
@@ -191,11 +352,16 @@ export function QuizSessionView({
   function handleRateAndNext(rating: ReviewRating) {
     if (!question) return;
     onRecordAnswer(question.id, isCorrect, rating);
-    setSessionResults((prev) => [...prev, { questionId: question.id, isCorrect }]);
+    setSessionResults((prev) => [...prev, { question, isCorrect }]);
     setCurrentIndex((prev) => prev + 1);
     setSelectedOptionIds([]);
     setBlankAnswers({});
     setActiveBlankId(null);
+    setOrderedIds([]);
+    setActiveLeftId(null);
+    setMatchedRightByLeft({});
+    setRevealedCheckPoints(false);
+    setCheckedPointIndices([]);
     setShowHint(false);
     setSubmitted(false);
     setIsCorrect(false);
@@ -204,6 +370,9 @@ export function QuizSessionView({
   // Session Completed View
   if (isFinished) {
     const correctCount = sessionResults.filter((r) => r.isCorrect).length;
+    const wrongQuestions = sessionResults
+      .filter((r) => !r.isCorrect)
+      .map((r) => r.question);
     const accuracy =
       sessionResults.length > 0
         ? Math.round((correctCount / sessionResults.length) * 100)
@@ -240,18 +409,28 @@ export function QuizSessionView({
             各問題の習熟度と次回の復習スケジュール（SRS）を更新しました。
           </p>
 
-          <button
-            onClick={onExit}
-            className="mt-6 w-full rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500"
-          >
-            ダッシュボードへ戻る
-          </button>
+          <div className="mt-6 space-y-2.5">
+            {wrongQuestions.length > 0 && (
+              <button
+                onClick={() => onRetryQuestions(wrongQuestions)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+              >
+                <RotateCcw className="h-4 w-4" />
+                間違えた問題だけ今すぐやり直す（{wrongQuestions.length}問）
+              </button>
+            )}
+            <button
+              onClick={onExit}
+              className="w-full rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500"
+            >
+              ダッシュボードへ戻る
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
-  // Render fill-in-blank prompt with inline slots
   function renderFillInBlankPrompt() {
     if (!question.blanks) return <p>{question.prompt}</p>;
     const parts = question.prompt.split(/(\{\{\d+\}\})/g);
@@ -283,7 +462,10 @@ export function QuizSessionView({
           }
 
           return (
-            <span key={idx} className="mx-1 inline-flex items-center gap-1 align-baseline">
+            <span
+              key={idx}
+              className="mx-1 inline-flex items-center gap-1 align-baseline"
+            >
               <button
                 type="button"
                 onClick={() => !submitted && setActiveBlankId(blankId)}
@@ -313,7 +495,6 @@ export function QuizSessionView({
   const diffBadge = DIFFICULTY_LABELS[question.difficulty];
   const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100);
 
-  // Preview next intervals for SRS rating buttons
   const ratingButtons: Array<{
     rating: ReviewRating;
     label: string;
@@ -397,7 +578,6 @@ export function QuizSessionView({
           {question.title}
         </h2>
 
-        {/* Mermaid Diagram if provided */}
         {question.mermaidDiagram && (
           <div className="mb-5">
             <MermaidDiagram chart={question.mermaidDiagram} />
@@ -415,7 +595,7 @@ export function QuizSessionView({
           )}
         </div>
 
-        {/* Thinking Hint & Research Guide (Before Submitting) */}
+        {/* Thinking Hint & Research Guide */}
         {!submitted &&
           (question.hint ||
             (question.searchKeywords && question.searchKeywords.length > 0)) && (
@@ -474,7 +654,7 @@ export function QuizSessionView({
             </div>
           )}
 
-        {/* Interactive Input Area */}
+        {/* === TYPE 1 & 2: Single / Multiple Choice === */}
         {(question.type === "single_choice" ||
           question.type === "multiple_choice") &&
           question.options && (
@@ -542,7 +722,7 @@ export function QuizSessionView({
             </div>
           )}
 
-        {/* Fill-in-Blank Input Controls */}
+        {/* === TYPE 3: Fill-in-Blank === */}
         {question.type === "fill_in_blank" &&
           question.blanks &&
           !submitted && (
@@ -565,7 +745,7 @@ export function QuizSessionView({
                 <div className="space-y-2.5">
                   {question.blanks.map((blank) => (
                     <div key={blank.id} className="flex items-center gap-2">
-                      <span className="w-8 text-xs font-mono text-slate-400">
+                      <span className="w-8 font-mono text-xs text-slate-400">
                         ({blank.id})
                       </span>
                       <input
@@ -589,27 +769,6 @@ export function QuizSessionView({
                     (b) => b.id === effectiveActiveBlankId
                   );
                   const choices = activeBlank?.choices ?? [];
-                  if (choices.length === 0) {
-                    return (
-                      <input
-                        type="text"
-                        value={
-                          effectiveActiveBlankId
-                            ? blankAnswers[effectiveActiveBlankId] ?? ""
-                            : ""
-                        }
-                        onChange={(e) =>
-                          effectiveActiveBlankId &&
-                          setBlankAnswers((prev) => ({
-                            ...prev,
-                            [effectiveActiveBlankId]: e.target.value,
-                          }))
-                        }
-                        placeholder="回答を入力..."
-                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                      />
-                    );
-                  }
                   return (
                     <div className="flex flex-wrap gap-2">
                       {choices.map((choice) => {
@@ -645,6 +804,329 @@ export function QuizSessionView({
             </div>
           )}
 
+        {/* === TYPE 4: Ordering (フロー並べ替え) === */}
+        {question.type === "ordering" && question.sequenceItems && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs text-indigo-300">
+              <span className="inline-flex items-center gap-1.5">
+                <ListOrdered className="h-4 w-4" />
+                正しい時系列順に1つずつタップしてください（もう一度タップで解除）
+              </span>
+              {!submitted && orderedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOrderedIds([])}
+                  className="text-slate-400 underline hover:text-white"
+                >
+                  リセット
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {shuffledSequenceItems.map((item) => {
+                const pickedOrder = orderedIds.indexOf(item.id);
+                const isPicked = pickedOrder >= 0;
+                const correctOrder = question.sequenceItems!.findIndex(
+                  (s) => s.id === item.id
+                );
+                const isPositionRight = submitted && pickedOrder === correctOrder;
+
+                let style =
+                  "border-slate-800 bg-slate-950/60 text-slate-200 hover:border-slate-600";
+                if (!submitted && isPicked) {
+                  style =
+                    "border-indigo-500 bg-indigo-500/15 text-white ring-1 ring-indigo-500/30";
+                } else if (submitted) {
+                  style = isPositionRight
+                    ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-100"
+                    : "border-rose-500/70 bg-rose-500/15 text-rose-100";
+                }
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={submitted}
+                    onClick={() => handleSequenceToggle(item.id)}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-xl border p-3.5 text-left text-sm transition",
+                      style
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-xs font-bold",
+                        isPicked
+                          ? "border-indigo-400 bg-indigo-500 text-white"
+                          : "border-slate-700 bg-slate-900 text-slate-500"
+                      )}
+                    >
+                      {isPicked ? pickedOrder + 1 : "−"}
+                    </span>
+                    <span className="flex-1 leading-relaxed">{item.text}</span>
+                    {submitted && !isPositionRight && (
+                      <span className="shrink-0 rounded bg-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-300">
+                        正解: {correctOrder + 1}番目
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* === TYPE 5: Spot Flaw (脆弱性・設計レビュー) === */}
+        {question.type === "spot_flaw" && question.flawSnippets && (
+          <div className="space-y-2.5">
+            {!submitted && (
+              <p className="inline-flex items-center gap-1.5 text-xs text-rose-300">
+                <ShieldAlert className="h-4 w-4" />
+                セキュリティ上の欠陥・アンチパターンがあるブロックを
+                {(question.correctFlawIds?.length ?? 1) > 1
+                  ? `${question.correctFlawIds?.length}箇所すべて`
+                  : "1箇所"}
+                タップして指摘してください
+              </p>
+            )}
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-3">
+              {question.flawSnippets.map((snippet, idx) => {
+                const selected = selectedOptionIds.includes(snippet.id);
+                const isFlaw = (question.correctFlawIds ?? []).includes(
+                  snippet.id
+                );
+
+                let style =
+                  "border-slate-800/80 bg-slate-900/60 hover:border-slate-600";
+                if (!submitted && selected) {
+                  style =
+                    "border-rose-500 bg-rose-500/15 ring-1 ring-rose-500/40";
+                } else if (submitted) {
+                  if (isFlaw) {
+                    style = "border-emerald-500/80 bg-emerald-500/15";
+                  } else if (selected && !isFlaw) {
+                    style = "border-rose-500/70 bg-rose-500/15";
+                  } else {
+                    style = "border-slate-800/50 bg-slate-900/30 opacity-60";
+                  }
+                }
+
+                return (
+                  <button
+                    key={snippet.id}
+                    type="button"
+                    disabled={submitted}
+                    onClick={() => handleOptionToggle(snippet.id)}
+                    className={cn(
+                      "w-full rounded-lg border p-3 text-left transition",
+                      style
+                    )}
+                  >
+                    <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-400">
+                        #{idx + 1} {snippet.label ?? ""}
+                      </span>
+                      {submitted && isFlaw && (
+                        <span className="font-bold text-emerald-300">
+                          ✓ ここが欠陥箇所
+                        </span>
+                      )}
+                      {submitted && selected && !isFlaw && (
+                        <span className="font-bold text-rose-300">
+                          ✕ ここは問題なし
+                        </span>
+                      )}
+                    </div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-100">
+                      {snippet.code}
+                    </pre>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* === TYPE 6: Matching (対応づけ) === */}
+        {question.type === "matching" && question.matchingPairs && (
+          <div className="space-y-3">
+            {!submitted && (
+              <p className="inline-flex items-center gap-1.5 text-xs text-indigo-300">
+                <Link2 className="h-4 w-4" />
+                左の項目をタップしてから、対応する右の項目をタップしてペアを結んでください
+              </p>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Left Column */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-slate-400">
+                  脅威・要件（左）
+                </div>
+                {question.matchingPairs.map((pair, idx) => {
+                  const isActive = activeLeftId === pair.id && !submitted;
+                  const pairedRightId = matchedRightByLeft[pair.id];
+                  const isRightMatch = submitted && pairedRightId === pair.id;
+                  const badgeColor =
+                    PAIR_BADGE_COLORS[idx % PAIR_BADGE_COLORS.length];
+
+                  return (
+                    <button
+                      key={pair.id}
+                      type="button"
+                      disabled={submitted}
+                      onClick={() => handleMatchingLeftClick(pair.id)}
+                      className={cn(
+                        "flex w-full items-center gap-2.5 rounded-xl border p-3 text-left text-xs font-medium transition",
+                        isActive
+                          ? "border-indigo-400 bg-indigo-500/20 text-white ring-2 ring-indigo-500/40"
+                          : submitted
+                          ? isRightMatch
+                            ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-100"
+                            : "border-rose-500/70 bg-rose-500/15 text-rose-100"
+                          : pairedRightId
+                          ? "border-slate-700 bg-slate-800/70 text-slate-100"
+                          : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold",
+                          badgeColor
+                        )}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span className="flex-1 leading-snug">{pair.left}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right Column */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-slate-400">
+                  対策・仕様（右）
+                </div>
+                {shuffledMatchingRights.map((rightItem) => {
+                  const matchedLeftEntry = Object.entries(
+                    matchedRightByLeft
+                  ).find(([, rId]) => rId === rightItem.id);
+                  const matchedLeftIdx = matchedLeftEntry
+                    ? question.matchingPairs!.findIndex(
+                        (p) => p.id === matchedLeftEntry[0]
+                      )
+                    : -1;
+                  const correctLeftIdx = question.matchingPairs!.findIndex(
+                    (p) => p.id === rightItem.id
+                  );
+                  const isMatchCorrect =
+                    submitted && matchedLeftIdx === correctLeftIdx;
+
+                  return (
+                    <button
+                      key={rightItem.id}
+                      type="button"
+                      disabled={submitted || !activeLeftId}
+                      onClick={() => handleMatchingRightClick(rightItem.id)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-xs font-medium transition",
+                        submitted
+                          ? isMatchCorrect
+                            ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-100"
+                            : "border-rose-500/70 bg-rose-500/15 text-rose-100"
+                          : activeLeftId
+                          ? "border-slate-700 bg-slate-900 text-slate-100 hover:border-indigo-400 hover:bg-indigo-500/10"
+                          : "border-slate-800 bg-slate-950/60 text-slate-300"
+                      )}
+                    >
+                      <span className="flex-1 leading-snug">
+                        {rightItem.text}
+                      </span>
+                      {matchedLeftIdx >= 0 && (
+                        <span
+                          className={cn(
+                            "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold",
+                            PAIR_BADGE_COLORS[
+                              matchedLeftIdx % PAIR_BADGE_COLORS.length
+                            ]
+                          )}
+                        >
+                          {matchedLeftIdx + 1}
+                        </span>
+                      )}
+                      {submitted && !isMatchCorrect && (
+                        <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                          正:{correctLeftIdx + 1}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* === TYPE 7: Self-Check (アーキテクト思考カード) === */}
+        {question.type === "self_check" && question.checkPoints && (
+          <div className="space-y-3">
+            {!revealedCheckPoints ? (
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-5 text-center">
+                <p className="text-xs leading-relaxed text-indigo-200">
+                  まずは頭の中で30秒ほど「設計上の理由・観点」を整理してみてください。
+                  <br />
+                  整理できたら下のボタンでチェックリストを開いて自己採点します。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setRevealedCheckPoints(true)}
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                >
+                  <Eye className="h-4 w-4" />
+                  押さえるべき観点チェックリストを開く
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+                <div className="text-xs font-semibold text-indigo-300">
+                  頭の中で思い浮かべられた観点にチェックを入れてください（
+                  {checkedPointIndices.length} / {question.checkPoints.length}）
+                </div>
+                {question.checkPoints.map((cp, idx) => {
+                  const checked = checkedPointIndices.includes(idx);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={submitted}
+                      onClick={() => handleToggleCheckPoint(idx)}
+                      className={cn(
+                        "flex w-full items-start gap-3 rounded-lg border p-3 text-left text-xs leading-relaxed transition",
+                        checked
+                          ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-100"
+                          : "border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-bold",
+                          checked
+                            ? "border-emerald-400 bg-emerald-500 text-slate-950"
+                            : "border-slate-600 bg-slate-950 text-transparent"
+                        )}
+                      >
+                        ✓
+                      </span>
+                      <span>{cp}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Submit Button */}
         {!submitted && (
           <div className="mt-6">
@@ -659,7 +1141,9 @@ export function QuizSessionView({
                   : "cursor-not-allowed bg-slate-800 text-slate-500"
               )}
             >
-              回答を確定する
+              {question.type === "self_check"
+                ? "自己採点を確定して解説を見る"
+                : "回答を確定する"}
             </button>
           </div>
         )}
@@ -682,7 +1166,13 @@ export function QuizSessionView({
               )}
               <div>
                 <div className="font-bold">
-                  {isCorrect ? "正解！" : "不正解 — 解説を確認しましょう"}
+                  {isCorrect
+                    ? question.type === "self_check"
+                      ? "合格ライン達成！"
+                      : "正解！"
+                    : question.type === "self_check"
+                    ? "要復習 — 抜けていた観点を確認しましょう"
+                    : "不正解 — 解説を確認しましょう"}
                 </div>
                 <div className="text-xs opacity-80">
                   下の理解度ボタンを押すと次回の復習間隔（SRS）が自動設定されます

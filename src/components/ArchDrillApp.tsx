@@ -30,6 +30,7 @@ export function ArchDrillApp() {
   const [activeQuestions, setActiveQuestions] = useState<Question[] | null>(
     null
   );
+  const [sessionKey, setSessionKey] = useState(0);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -154,18 +155,29 @@ export function ArchDrillApp() {
       picked = scored.slice(0, 5).map((s) => s.q);
     } else if (mode.type === "category") {
       const catQs = qs.filter((q) => q.categoryId === mode.categoryId);
-      const dueOrUnseen = catQs.filter((q) => {
-        const p = progressMap[makeProgressKey(selectedCourse.id, q.id)];
-        return !p || isDueForReview(p, now);
-      });
-      picked = dueOrUnseen.length > 0 ? dueOrUnseen : catQs;
+      const dueOnly = catQs.filter((q) =>
+        isDueForReview(progressMap[makeProgressKey(selectedCourse.id, q.id)], now)
+      );
+      const unseenOnly = catQs.filter(
+        (q) => !progressMap[makeProgressKey(selectedCourse.id, q.id)]
+      );
+      const dueAndUnseen = [...dueOnly, ...unseenOnly];
+      picked =
+        dueAndUnseen.length > 0 ? dueAndUnseen.slice(0, 5) : catQs.slice(0, 5);
     } else {
       picked = [...qs];
     }
 
     if (picked.length > 0) {
+      setSessionKey((k) => k + 1);
       setActiveQuestions(picked);
     }
+  }
+
+  function handleRetryQuestions(retryQuestions: Question[]) {
+    if (retryQuestions.length === 0) return;
+    setSessionKey((k) => k + 1);
+    setActiveQuestions(retryQuestions);
   }
 
   function handleRecordAnswer(
@@ -335,10 +347,12 @@ export function ArchDrillApp() {
 
       {activeQuestions ? (
         <QuizSessionView
+          key={sessionKey}
           course={selectedCourse}
           questions={activeQuestions}
           progressMap={progressMap}
           onRecordAnswer={handleRecordAnswer}
+          onRetryQuestions={handleRetryQuestions}
           onExit={() => setActiveQuestions(null)}
         />
       ) : (

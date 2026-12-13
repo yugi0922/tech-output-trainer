@@ -18,6 +18,23 @@ export const BlankSpecSchema = z.object({
   choices: z.array(z.string()).optional().default([]),
 });
 
+export const SequenceItemSchema = z.object({
+  id: z.string().min(1),
+  text: z.string().min(1),
+});
+
+export const FlawSnippetSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().optional(),
+  code: z.string().min(1),
+});
+
+export const MatchingPairSchema = z.object({
+  id: z.string().min(1),
+  left: z.string().min(1),
+  right: z.string().min(1),
+});
+
 export const ReferenceSchema = z.object({
   title: z.string().min(1),
   url: z.string().url().optional(),
@@ -27,6 +44,10 @@ export const QuestionTypeSchema = z.enum([
   "single_choice",
   "multiple_choice",
   "fill_in_blank",
+  "ordering",
+  "spot_flaw",
+  "matching",
+  "self_check",
 ]);
 
 export const DifficultySchema = z.enum(["basic", "intermediate", "advanced"]);
@@ -40,9 +61,21 @@ export const QuestionSchema = z
     title: z.string().min(1, "問題タイトルは必須です"),
     prompt: z.string().min(1, "問題文は必須です"),
     mermaidDiagram: z.string().optional(),
+    // single_choice / multiple_choice
     options: z.array(OptionSchema).optional(),
     correctOptionIds: z.array(z.string()).optional(),
+    // fill_in_blank
     blanks: z.array(BlankSpecSchema).optional(),
+    // ordering (フロー並べ替え: sequenceItems を正しい順番で定義し、出題時にシャッフル表示)
+    sequenceItems: z.array(SequenceItemSchema).optional(),
+    // spot_flaw (脆弱性・設計レビュー: flawSnippets から欠陥のある id を指摘)
+    flawSnippets: z.array(FlawSnippetSchema).optional(),
+    correctFlawIds: z.array(z.string()).optional(),
+    // matching (対応づけ: left と right の正解ペア)
+    matchingPairs: z.array(MatchingPairSchema).optional(),
+    // self_check (アーキテクト思考カード: 観点を頭の中で考えてから自己採点)
+    checkPoints: z.array(z.string().min(1)).optional(),
+    // 共通ヒント・解説
     hint: z.string().optional(),
     whyItMatters: z.string().optional(),
     searchKeywords: z.array(z.string()).optional(),
@@ -66,7 +99,11 @@ export const QuestionSchema = z
           path: ["correctOptionIds"],
         });
       }
-      if (q.type === "single_choice" && q.correctOptionIds && q.correctOptionIds.length > 1) {
+      if (
+        q.type === "single_choice" &&
+        q.correctOptionIds &&
+        q.correctOptionIds.length > 1
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: "single_choice の correctOptionIds は1つだけ指定してください",
@@ -80,6 +117,49 @@ export const QuestionSchema = z
           code: z.ZodIssueCode.custom,
           message: "穴埋め問題には1つ以上の blanks が必要です",
           path: ["blanks"],
+        });
+      }
+    }
+    if (q.type === "ordering") {
+      if (!q.sequenceItems || q.sequenceItems.length < 3) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "並べ替え問題には3つ以上の sequenceItems が必要です",
+          path: ["sequenceItems"],
+        });
+      }
+    }
+    if (q.type === "spot_flaw") {
+      if (!q.flawSnippets || q.flawSnippets.length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "脆弱性レビュー問題には2つ以上の flawSnippets が必要です",
+          path: ["flawSnippets"],
+        });
+      }
+      if (!q.correctFlawIds || q.correctFlawIds.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "脆弱性レビュー問題には correctFlawIds が必要です",
+          path: ["correctFlawIds"],
+        });
+      }
+    }
+    if (q.type === "matching") {
+      if (!q.matchingPairs || q.matchingPairs.length < 3) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "マッチング問題には3つ以上の matchingPairs が必要です",
+          path: ["matchingPairs"],
+        });
+      }
+    }
+    if (q.type === "self_check") {
+      if (!q.checkPoints || q.checkPoints.length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "思考カード問題には2つ以上の checkPoints が必要です",
+          path: ["checkPoints"],
         });
       }
     }
@@ -113,6 +193,9 @@ export const CourseSchema = z
 export type Category = z.infer<typeof CategorySchema>;
 export type QuestionOption = z.infer<typeof OptionSchema>;
 export type BlankSpec = z.infer<typeof BlankSpecSchema>;
+export type SequenceItem = z.infer<typeof SequenceItemSchema>;
+export type FlawSnippet = z.infer<typeof FlawSnippetSchema>;
+export type MatchingPair = z.infer<typeof MatchingPairSchema>;
 export type QuestionType = z.infer<typeof QuestionTypeSchema>;
 export type Difficulty = z.infer<typeof DifficultySchema>;
 export type Question = z.infer<typeof QuestionSchema>;

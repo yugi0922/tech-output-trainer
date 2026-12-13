@@ -37,7 +37,7 @@ export function calculateNextReview(
 
   if (!isCorrect || rating === "again") {
     repetitions = 0;
-    intervalDays = 0.01; // ~15 minutes later
+    intervalDays = 0; // 即座に「今日の復習」キューに入る
     easeFactor = Math.max(1.3, prevEase - 0.2);
   } else {
     repetitions = prevReps + 1;
@@ -193,6 +193,7 @@ export function computeCourseStats(
 }
 
 export function formatIntervalLabel(days: number): string {
+  if (days <= 0) return "今すぐ復習";
   if (days < 0.05) return "15分後";
   if (days < 1) return `${Math.round(days * 24)}時間後`;
   if (days === 1) return "1日後";

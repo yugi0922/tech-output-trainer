@@ -19,7 +19,12 @@ export const AI_GENERATION_PROMPT = `あなたはソフトウェアアーキテ�
 # 出力ルール
 - 必ず **有効なJSONのみ** を出力してください（前後の挨拶やMarkdownの補足説明は不要です）。
 - カテゴリ（categories）は3〜6個に整理し、各カテゴリ最低4〜6問（合計20〜30問程度）作成してください。
-- 問題（questions）は「単一選択（single_choice）」「複数選択（multiple_choice）」「穴埋め（fill_in_blank）」をバランスよく混ぜてください。
+- 問題（questions）は以下の7種類をバランスよく混ぜてください：
+  - \`single_choice\`（単一選択）、\`multiple_choice\`（複数選択）、\`fill_in_blank\`（穴埋め）
+  - \`ordering\`（フロー並べ替え：\`sequenceItems\` に正しい順番で3〜5項目を定義）
+  - \`spot_flaw\`（脆弱性・設計レビュー：\`flawSnippets\` にコード/設定ブロックを3〜5個定義し、欠陥のあるIDを \`correctFlawIds\` に指定）
+  - \`matching\`（対応づけ：\`matchingPairs\` に \`{ id, left, right }\` を3〜4組定義）
+  - \`self_check\`（アーキテクト思考カード：\`checkPoints\` に押さえるべき観点を3〜4個定義）
 - アーキテクチャや通信フローが絡む問題では、積極的に \`mermaidDiagram\`（Mermaidの sequenceDiagram や flowchart）を含め、空欄箇所を \`???\` としてください。
 - 穴埋め問題（fill_in_blank）では、\`prompt\` 内に \`{{1}}\`, \`{{2}}\` のようにプレースホルダーを書き、\`blanks\` 配列の \`id\` ("1", "2"...) と対応させ、スマホで解きやすいよう \`choices\`（正解を含む3〜4個）を必ず入れてください。
 

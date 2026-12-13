@@ -1,11 +1,12 @@
 import type { Course } from "@/types/course";
+import { OAUTH_OIDC_ADVANCED_QUESTIONS } from "./oauth-oidc-advanced";
 
 export const OAUTH_OIDC_COURSE: Course = {
   id: "oauth-oidc-master",
   title: "OAuth 2.0 / OIDC アーキテクチャ定着ドリル",
   description:
-    "「なぜこの仕組みが必要なのか？」の設計思想を軸に、認可フロー・トークン仕様・OIDC認証・セキュリティ対策・実務トレードオフを全30問（初級・中級・上級）で体系的に定着させます。",
-  version: "2.1.0",
+    "「なぜこの仕組みが必要なのか？」の設計思想を軸に、認可フロー・トークン仕様・OIDC認証・主要脆弱性・実務トレードオフを全60問（7形式）で体系的に定着させます。",
+  version: "3.0.0",
   tags: ["OAuth 2.0", "OIDC", "セキュリティ", "認証・認可", "アーキテクチャ"],
   isBuiltin: true,
   categories: [
@@ -1236,6 +1237,7 @@ export const OAUTH_OIDC_COURSE: Course = {
         "UUID化は推測を難しくするだけで認可の代わりになりません（aは誤り）。また署名検証だけ通ってもリクエストボディの改ざんは防げません（bは誤り）。署名検証済みトークンの `tenant_id` を信頼の起点とし、DB層（PostgreSQL RLS等）まで含めて強制するのが鉄則です（c）。",
       keyTakeaway: "テナント境界はクライアント入力を信じず、検証済みトークン＋DB層（RLS等）で強制する。",
     },
+    ...OAUTH_OIDC_ADVANCED_QUESTIONS,
   ],
 };
 
