@@ -25,7 +25,7 @@ export const AI_GENERATION_PROMPT = `あなたはソフトウェアアーキテ�
   - \`spot_flaw\`（脆弱性・設計レビュー：\`flawSnippets\` にコード/設定ブロックを3〜5個定義し、欠陥のあるIDを \`correctFlawIds\` に指定）
   - \`matching\`（対応づけ：\`matchingPairs\` に \`{ id, left, right }\` を3〜4組定義）
   - \`self_check\`（アーキテクト思考カード：\`checkPoints\` に押さえるべき観点を3〜4個定義）
-- アーキテクチャや通信フローが絡む問題では、積極的に \`mermaidDiagram\`（Mermaidの sequenceDiagram や flowchart）を含め、空欄箇所を \`???\` としてください。
+- アーキテクチャや通信フローが絡む問題では、積極的に \`mermaidDiagram\`（問題文の図）、\`hintMermaidDiagram\`（ヒント用の枠組み図）、\`explanationMermaidDiagram\`（解答・解説用の完全なシーケンス図）を含めてください。特に \`ordering\`（並べ替え）問題ではネタバレにならないよう \`hintMermaidDiagram\` と \`explanationMermaidDiagram\` を活用してください。
 - 穴埋め問題（fill_in_blank）では、\`prompt\` 内に \`{{1}}\`, \`{{2}}\` のようにプレースホルダーを書き、\`blanks\` 配列の \`id\` ("1", "2"...) と対応させ、スマホで解きやすいよう \`choices\`（正解を含む3〜4個）を必ず入れてください。
 
 # JSONスキーマ

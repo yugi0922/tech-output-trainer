@@ -11,6 +11,16 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
     prompt:
       "PKCEを併用した Authorization Code Flow において、クライアント・ブラウザ・認可サーバー間で行われる処理を正しい時系列順に並べてください。",
     hint: "「秘密値の生成とハッシュ化」が最初、認可コードを受け取った後で「元の秘密値（code_verifier）」をバックチャネルで送る流れを意識しよう。",
+    hintMermaidDiagram: `sequenceDiagram
+  participant C as Client
+  participant B as Browser
+  participant AS as Auth Server
+  Note over C: 1. ??? を生成・ハッシュ化
+  C->>B: 2. /authorize へリダイレクト (???)
+  B->>AS: ユーザー認証・同意
+  AS-->>B: 3. コールバック (???)
+  C->>AS: 4. POST /token (code + ???)
+  Note over AS: 5. ハッシュ一致を検証 → トークン発行`,
     searchKeywords: ["Authorization Code PKCE シーケンス", "RFC 7636 Flow"],
     sequenceItems: [
       {
@@ -38,6 +48,18 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "PKCEの安全性は「先にハッシュ値だけを預け、後出しで元の秘密値を証明する」というコミットメントの時系列順序によって成立している。",
     explanation:
       "最初に code_verifier と code_challenge を作り、認可リクエストで challenge のみを送ります。認可コード受領後に verifier を送って照合することで、途中でコードを盗んだ攻撃者を排除できます。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant C as Client
+  participant B as Browser
+  participant AS as Auth Server
+  Note over C: 1. code_verifier生成 → SHA256でcode_challenge算出
+  C->>B: 2. 302 → /authorize (code_challenge, S256)
+  B->>AS: ユーザーログイン・同意
+  AS-->>B: 3. 302 → /callback?code=ABC
+  B->>C: code=ABC を渡す
+  C->>AS: 4. POST /token (code=ABC, code_verifier)
+  Note over AS: 5. SHA256(code_verifier) == code_challenge 検証
+  AS-->>C: Access Token 発行`,
     keyTakeaway: "先に challenge（ハッシュ）を預け、後で verifier（原本）で本人証明する順序。",
     references: [{ title: "RFC 7636 - PKCE" }],
   },
@@ -77,6 +99,14 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "通常のGETリダイレクトでは、ブラウザ上の攻撃者や拡張機能がURLの `scope` や `redirect_uri` を書き換えてリクエストを改ざんできる。PARはパラメータをサーバー間通信で先に預け、フロントには使い捨ての `request_uri` だけを通す。",
     explanation:
       "PARではクライアントが認可パラメータをバックチャネルで `/par` へPOSTし、返却された `request_uri` のみをフロントの `/authorize` に渡します（a）。ブラウザの認証画面自体は引き続き使われ（bは誤り）、PKCEも併用します（dは誤り）。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant B as Browser
+  participant C as Client
+  participant AS as Auth Server
+  C->>AS: 1. バックチャネル POST /par (scope, redirect_uri, PKCE等 + クライアント認証)
+  AS-->>C: 2. 使い捨て request_uri を返却
+  C-->>B: 3. 302 → /authorize?client_id=xxx&request_uri=urn:...
+  B->>AS: 4. ブラウザには最小限の request_uri しか露出しない`,
     keyTakeaway: "PAR＝認可リクエストのパラメータをフロント（URL）に出さず、サーバー間で安全に先送りする仕組み。",
     references: [{ title: "RFC 9126 - OAuth 2.0 Pushed Authorization Requests" }],
   },
@@ -314,6 +344,13 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
     prompt:
       "認可サーバーのJWT署名用鍵ペア（旧鍵A → 新鍵B）を、稼働中の全リソースサーバーを一切止めずに安全に入れ替える正しい手順を並べてください。",
     hint: "「新鍵Bで署名したトークンを発行する前に、検証側が新鍵Bの公開鍵を取れる状態にしておく」ことと、「旧鍵Aで発行済みのトークンが期限切れになるまで旧公開鍵を消さない」ことがポイント！",
+    hintMermaidDiagram: `sequenceDiagram
+  participant AS as Auth Server (JWKS)
+  participant RS as Resource Server
+  Note over AS: 1. JWKSに [旧鍵A, ???] を同時公開
+  RS->>AS: 2. キャッシュ更新を待つ
+  Note over AS: 3. 署名鍵を ??? へ切替
+  Note over AS: 4. 旧トークン期限切れ後に ??? を削除`,
     searchKeywords: ["JWKS 鍵ローテーション 無停止 手順", "JWT Key Rotation Best Practice"],
     sequenceItems: [
       {
@@ -337,6 +374,14 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "順番を間違えて「先に署名鍵を切り替える」とキャッシュ切れまで全APIが401エラーになり、「先に旧公開鍵を消す」とログイン中の全ユーザーが即座に弾かれる大規模障害になる。",
     explanation:
       "無停止ローテーションの鉄則は「①新公開鍵を先に追加 → ②キャッシュ浸透待ち → ③署名鍵切替 → ④旧トークン期限切れ後に旧公開鍵を削除」の4段階です。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant AS as Auth Server (JWKS)
+  participant RS as Resource Server
+  Note over AS: 1. JWKSに [公開鍵A, 公開鍵B] の両方を公開
+  RS->>AS: 2. GET /.well-known/jwks.json (キャッシュ浸透待ち)
+  Note over AS: 3. 署名用の秘密鍵を 鍵A → 鍵B (kid: B) へ切替
+  Note over RS: 鍵Aの既存トークンも鍵Bの新規トークンも両方検証OK
+  Note over AS: 4. 鍵Aトークンの最大期限経過後、JWKSから公開鍵Aを削除`,
     keyTakeaway: "鍵ローテーションは「新公開鍵を先に公開、旧公開鍵を最後に削除」で無停止移行する。",
   },
   {
@@ -534,6 +579,16 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
     prompt:
       "複数アプリ（アプリA・アプリB）が同じIdPでSSOしている環境で、ユーザーがアプリAからログアウトし、Back-Channel Logout でアプリBのセッションも安全に落とす手順を正しい順に並べてください。",
     hint: "まずアプリAとIdPのセッションを落とし、IdPが裏側（サーバー間）でアプリBへ Logout Token を送り、アプリBが署名を検証してからセッションを削除する流れだ。",
+    hintMermaidDiagram: `sequenceDiagram
+  participant B as Browser
+  participant A as App A
+  participant IdP as IdP
+  participant AppB as App B
+  B->>A: 1. ログアウト → Aのセッション破棄 & IdPへ
+  B->>IdP: 2. IdPのSSOセッション破棄
+  IdP->>AppB: 3. サーバー間POST (???)
+  Note over AppB: 4. 検証してセッション削除
+  IdP-->>B: 5. 完了画面へリダイレクト`,
     searchKeywords: [
       "OIDC Back-Channel Logout シーケンス",
       "Logout Token JWT 検証",
@@ -564,6 +619,18 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "サードパーティCookie規制によりブラウザのiframe経由（Front-Channel）が壊れやすい現在、サーバー間で完結する Back-Channel Logout の流れを理解することがSSO設計の必須スキルになっている。",
     explanation:
       "RP-Initiated Logout を起点に IdP がサーバー間で Logout Token を送信し、受け取った各RPは必ず署名と `events` クレーム等を検証したうえでサーバー側セッションを破棄します（偽のログアウト通知によるDoSを防ぐため）。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant B as Browser
+  participant A as App A (RP)
+  participant IdP as IdP (OP)
+  participant AppB as App B (RP)
+  B->>A: 1. ログアウト (Aのセッション破棄)
+  A-->>B: 302 → IdP /logout
+  B->>IdP: 2. GET /logout (IdPのSSOセッション破棄)
+  IdP->>AppB: 3. POST /backchannel-logout (Logout Token JWT)
+  Note over AppB: 4. 署名/iss/aud/events検証 → sidのセッション即削除
+  AppB-->>IdP: 200 OK
+  IdP-->>B: 5. 302 → post_logout_redirect_uri`,
     keyTakeaway: "Back-Channel Logoutはブラウザ規制に左右されないが、各RPにサーバー側セッション管理が必要。",
     references: [{ title: "OpenID Connect Back-Channel Logout 1.0" }],
   },
@@ -706,6 +773,15 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "マルチIdP対応（複数企業のSSO連携など）を行うB2B SaaSでは、全IdPで同じ `/callback` URLを使い回すと、クライアントが「どのIdPからの戻りか」を取り違えて正規の認可コードを攻撃者サーバーへ自ら差し出してしまう。",
     explanation:
       "Mix-Up攻撃では、攻撃者が認可リクエストの行き先をすり替えることで、クライアントに「IdP-Aが発行した認可コード」を「攻撃者(IdP-B)のTokenエンドポイント」へ送信させます。対策は IdPごとに別々の `redirect_uri` を使うか、認可レスポンスの `iss` パラメータ（RFC 9207）を期待するIdPと照合することです（a）。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant C as Client
+  participant Att as 攻撃者IdP (IdP-B)
+  participant Good as 正規IdP (IdP-A)
+  Note over C: セッションに「IdP-Bで開始」と記録
+  Note over Att: 認可リクエストを正規IdP-Aへすり替え誘導
+  Good-->>C: /callback?code=GOOD_CODE&iss=https://idp-a.example
+  Note over C: RFC 9207: iss(IdP-A) != 期待値(IdP-B) を検知してブロック!
+  Note over C: (未対策だと GOOD_CODE を攻撃者IdP-BへPOSTしてしまう)`,
     keyTakeaway: "複数IdP対応では「この認可コードは本当に期待したIdPから来たか？」を `iss`（RFC 9207）やIdP別コールバックURLで検証する。",
     references: [{ title: "RFC 9207 - OAuth 2.0 Authorization Server Issuer Identification" }],
   },
@@ -718,6 +794,15 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
     prompt:
       "モバイルアプリでカスタムURLスキーム（例：`myapp://callback`）を使い、PKCEを実装していない場合に、端末内の悪意ある別アプリがユーザーのアクセストークンを奪う攻撃手順を正しい順に並べてください。",
     hint: "攻撃者アプリが先に同じカスタムURLスキームをOSに登録しておき、システムブラウザからの戻り（認可コード）を横取りして Token エンドポイントを叩く流れだ。",
+    hintMermaidDiagram: `sequenceDiagram
+  participant Evil as 悪意あるアプリ
+  participant Good as 正規アプリ
+  participant AS as Auth Server
+  Note over Evil: 1. 先に同じURLスキームをOS登録
+  Good->>AS: 2. ブラウザ経由でログイン・同意
+  AS-->>Evil: 3. リダイレクト(???)を横取り!
+  Evil->>AS: 4. 横取りした値で POST /token
+  AS-->>Evil: 5. PKCEなしのためトークン発行`,
     searchKeywords: [
       "認可コード横取り攻撃 カスタムURLスキーム PKCE",
       "RFC 7636 Authorization Code Interception",
@@ -748,6 +833,15 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "「なぜPKCEが必要なのか？」を攻撃者目線でトレースできると、単なるパラメータ暗記ではなく、モバイルやSPAでPKCEが絶対必須である理由が完全に腹落ちする。",
     explanation:
       "カスタムURLスキームはOS上で複数アプリが同じスキームを登録できるため、認可コードが横取りされる危険があります。PKCEがあれば #4 で `code_verifier` を出せず攻撃が完全に失敗します（さらにUniversal Links / App Linksの利用も推奨されます）。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant Evil as 悪意あるアプリ
+  participant Good as 正規アプリ
+  participant AS as Auth Server
+  Note over Evil: 1. myapp:// をOSに事前登録
+  Good->>AS: 2. システムブラウザでログイン・同意
+  AS-->>Evil: 3. myapp://callback?code=SECRET を横取り!
+  Evil->>AS: 4. POST /token (code=SECRET, client_id)
+  AS-->>Evil: 5. PKCEなしのため区別できず Access Token 発行`,
     keyTakeaway: "攻撃手順を知ればPKCEの意味がわかる：コードが盗まれても `code_verifier` がなければ交換できない。",
   },
   {
@@ -926,6 +1020,16 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "「外部向け（秘匿性・即時失効を重視）」と「内部向け（低レイテンシ・豊富なクレームを重視）」という相反する要件を、API Gatewayという境界で変換することで綺麗に両立する高度な実務パターン。",
     explanation:
       "Phantom Tokenパターンでは、外部には中身が読めないOpaque Tokenのみを露出し、API GatewayがIntrospection（＋短時間キャッシュ）で内部用JWTへ差し替えて後段サービスへ渡します（a）。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant C as 外部クライアント
+  participant GW as API Gateway
+  participant AS as Auth Server
+  participant MS as 内部マイクロサービス
+  C->>GW: 1. API Request (Bearer Opaque Token)
+  GW->>AS: 2. Introspection (キャッシュ利用可)
+  AS-->>GW: 3. 内部用JWTを返却
+  GW->>MS: 4. API Request (Bearer 内部JWT)
+  Note over MS: 公開鍵で超高速ローカル検証`,
     keyTakeaway: "外はOpaque（秘匿・失効重視）、内はJWT（高速検証）。境界のAPI Gatewayで変換する。",
   },
   {
@@ -1056,6 +1160,16 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
     prompt:
       "BFFサーバーで管理している Access Token が期限切れ（401）になった際、ブラウザ（SPA）に再ログインさせず裏側でトークンを更新してデータを返す正しい処理順を並べてください。",
     hint: "ブラウザは常にHttpOnly CookieだけでBFFと通信し、401検知→リフレッシュ→リトライはすべてBFFとAPI/IdPのサーバー間だけで完結する！",
+    hintMermaidDiagram: `sequenceDiagram
+  participant SPA as Browser (SPA)
+  participant BFF as BFF Server
+  participant API as Resource API
+  participant AS as Auth Server
+  SPA->>BFF: 1. リクエスト (HttpOnly Cookie)
+  BFF->>API: 2. 期限切れトークンで呼出 → 401
+  BFF->>AS: 3. ??? で更新要求
+  Note over BFF: 4. 新トークンをストア保存
+  BFF->>API: 5. 再実行 → 200 OK をSPAへ返却`,
     searchKeywords: ["BFF トークンリフレッシュ シーケンス", "BFF 401 リトライ 設計"],
     sequenceItems: [
       {
@@ -1083,6 +1197,17 @@ export const OAUTH_OIDC_ADVANCED_QUESTIONS: Question[] = [
       "BFFの大きな利点の1つが「トークン期限切れとリフレッシュの複雑さをフロントエンド（SPA）から完全に隠蔽できる」こと。なお実務では同時並列リクエスト時のリフレッシュ競合（Race Condition）のロック制御も重要になる。",
     explanation:
       "ブラウザはトークンの存在すら知らず、BFFが401検知・リフレッシュ・ストア更新・APIリトライをすべて裏で透過的に処理します。",
+    explanationMermaidDiagram: `sequenceDiagram
+  participant SPA as Browser (SPA)
+  participant BFF as BFF Server
+  participant API as Resource API
+  participant AS as Auth Server
+  SPA->>BFF: 1. GET /api/me (HttpOnly Cookie)
+  BFF->>API: 2. GET /me (旧Access Token) → 401 Expired
+  BFF->>AS: 3. POST /token (grant_type=refresh_token)
+  AS-->>BFF: 4. 新Access Token + 新Refresh Token (ストア保存)
+  BFF->>API: 5. GET /me (新Access Token) → 200 OK
+  BFF-->>SPA: 200 OK (SPAは再ログイン不要!)`,
     keyTakeaway: "BFFはトークン保護だけでなく、リフレッシュやリトライの複雑さもフロントエンドから隠蔽できる。",
   },
   {

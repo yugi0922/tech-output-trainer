@@ -598,6 +598,7 @@ export function QuizSessionView({
         {/* Thinking Hint & Research Guide */}
         {!submitted &&
           (question.hint ||
+            question.hintMermaidDiagram ||
             (question.searchKeywords && question.searchKeywords.length > 0)) && (
             <div className="mb-6">
               <button
@@ -620,6 +621,15 @@ export function QuizSessionView({
                         思考のヒント
                       </div>
                       <p className="text-slate-300">{question.hint}</p>
+                    </div>
+                  )}
+
+                  {question.hintMermaidDiagram && (
+                    <div className="pt-1">
+                      <div className="mb-1.5 font-semibold text-amber-300">
+                        フローの枠組みヒント
+                      </div>
+                      <MermaidDiagram chart={question.hintMermaidDiagram} />
                     </div>
                   )}
 
@@ -1201,6 +1211,15 @@ export function QuizSessionView({
                 </div>
                 <p>{question.explanation}</p>
               </div>
+
+              {question.explanationMermaidDiagram && (
+                <div>
+                  <div className="mb-2 text-xs font-semibold text-emerald-300">
+                    解答シーケンス・構成図
+                  </div>
+                  <MermaidDiagram chart={question.explanationMermaidDiagram} />
+                </div>
+              )}
 
               {question.keyTakeaway && (
                 <div className="flex items-start gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">

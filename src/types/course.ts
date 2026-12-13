@@ -77,9 +77,11 @@ export const QuestionSchema = z
     checkPoints: z.array(z.string().min(1)).optional(),
     // 共通ヒント・解説
     hint: z.string().optional(),
+    hintMermaidDiagram: z.string().optional(),
     whyItMatters: z.string().optional(),
     searchKeywords: z.array(z.string()).optional(),
     explanation: z.string().min(1, "解説は必須です"),
+    explanationMermaidDiagram: z.string().optional(),
     keyTakeaway: z.string().optional(),
     references: z.array(ReferenceSchema).optional(),
   })
