@@ -33,9 +33,26 @@ export function ArchDrillApp() {
   const [sessionKey, setSessionKey] = useState(0);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [hydrated, setHydrated] = useState(false);
 
   const supabaseConfigured = isSupabaseConfigured();
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("tot_theme");
+    const initial: "dark" | "light" = saved === "light" ? "light" : "dark";
+    setTheme(initial);
+    document.documentElement.classList.toggle("dark", initial === "dark");
+  }, []);
+
+  function handleToggleTheme() {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      window.localStorage.setItem("tot_theme", next);
+      document.documentElement.classList.toggle("dark", next === "dark");
+      return next;
+    });
+  }
 
   const loadCloudData = useCallback(async (userId: string) => {
     setSyncing(true);
@@ -330,10 +347,10 @@ export function ArchDrillApp() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 pb-12">
+    <main className="min-h-screen bg-[var(--bg-page)] pb-12 transition-colors duration-200">
       {syncError && (
         <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          <div className="flex items-center justify-between rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-200">
             <span>{syncError}</span>
             <button
               onClick={() => setSyncError(null)}
@@ -351,6 +368,8 @@ export function ArchDrillApp() {
           course={selectedCourse}
           questions={activeQuestions}
           progressMap={progressMap}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
           onRecordAnswer={handleRecordAnswer}
           onRetryQuestions={handleRetryQuestions}
           onExit={() => setActiveQuestions(null)}
@@ -360,9 +379,11 @@ export function ArchDrillApp() {
           courses={allCourses}
           selectedCourse={selectedCourse}
           stats={stats}
+          theme={theme}
           userEmail={user?.email ?? null}
           syncing={syncing}
           supabaseConfigured={supabaseConfigured}
+          onToggleTheme={handleToggleTheme}
           onSelectCourse={setSelectedCourseId}
           onStartQuiz={handleStartQuiz}
           onOpenImport={() => setShowImportModal(true)}

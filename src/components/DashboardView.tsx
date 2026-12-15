@@ -8,13 +8,15 @@ import {
   CloudOff,
   Download,
   Flame,
+  Moon,
   Play,
   PlusCircle,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
+  Sun,
   Target,
   Trash2,
-  Zap,
 } from "lucide-react";
 import type { Course } from "@/types/course";
 import type { CourseStats } from "@/lib/srs";
@@ -32,9 +34,11 @@ interface DashboardViewProps {
   courses: Course[];
   selectedCourse: Course;
   stats: CourseStats;
+  theme: "dark" | "light";
   userEmail: string | null;
   syncing: boolean;
   supabaseConfigured: boolean;
+  onToggleTheme: () => void;
   onSelectCourse: (courseId: string) => void;
   onStartQuiz: (mode: QuizMode) => void;
   onOpenImport: () => void;
@@ -48,9 +52,11 @@ export function DashboardView({
   courses,
   selectedCourse,
   stats,
+  theme,
   userEmail,
   syncing,
   supabaseConfigured,
+  onToggleTheme,
   onSelectCourse,
   onStartQuiz,
   onOpenImport,
@@ -64,14 +70,14 @@ export function DashboardView({
       {/* Top Header */}
       <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-400 ring-1 ring-indigo-500/30">
-            <Zap className="h-5 w-5" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f7931e] text-white shadow-sm shadow-[#f7931e]/25">
+            <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-white">
+            <h1 className="text-xl font-bold tracking-tight text-[var(--text-main)]">
               Tech Output Trainer
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--text-muted)]">
               エンジニアリング知識のアウトプット定着アプリ
             </p>
           </div>
@@ -79,42 +85,64 @@ export function DashboardView({
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={onToggleTheme}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-main)]"
+            title={
+              theme === "dark"
+                ? "ライトモードに切り替え"
+                : "ダークモードに切り替え"
+            }
+          >
+            {theme === "dark" ? (
+              <>
+                <Sun className="h-3.5 w-3.5 text-[#f7931e]" />
+                <span className="hidden sm:inline">ライト</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-3.5 w-3.5 text-slate-700" />
+                <span className="hidden sm:inline">ダーク</span>
+              </>
+            )}
+          </button>
+
+          <button
             onClick={onOpenAuth}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition",
               userEmail
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:bg-slate-800 hover:text-white"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                : "border-[var(--border-main)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-main)]"
             )}
             title="クラウド同期・アカウント設定"
           >
             {userEmail ? (
               <>
                 <Cloud className="h-3.5 w-3.5" />
-                <span>
-                  {syncing ? "同期中..." : userEmail.split("@")[0]}
-                </span>
+                <span>{syncing ? "同期中..." : userEmail.split("@")[0]}</span>
               </>
             ) : (
               <>
-                <CloudOff className="h-3.5 w-3.5 text-slate-400" />
+                <CloudOff className="h-3.5 w-3.5" />
                 <span>
                   {supabaseConfigured ? "ログインして同期" : "ローカル保存"}
                 </span>
               </>
             )}
           </button>
+
           <button
             onClick={onExportData}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-main)]"
             title="学習データとカスタム教材をJSONエクスポート"
           >
             <Download className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">バックアップ</span>
           </button>
+
           <button
             onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition hover:bg-indigo-500"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#f7931e] px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-[#f7931e]/25 transition hover:bg-[var(--openid-hover)]"
           >
             <PlusCircle className="h-4 w-4" />
             AI教材をインポート
@@ -133,13 +161,13 @@ export function DashboardView({
               className={cn(
                 "flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition",
                 active
-                  ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200 shadow-sm shadow-indigo-500/10"
-                  : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                  ? "border-[#f7931e]/70 bg-[var(--openid-soft)] text-[var(--openid-text)] shadow-sm"
+                  : "border-[var(--border-main)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-main)]"
               )}
             >
               <BookOpen className="h-4 w-4 shrink-0" />
               <span>{course.title}</span>
-              <span className="rounded-md bg-slate-800/90 px-1.5 py-0.5 text-[11px] text-slate-400">
+              <span className="rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
                 {course.questions.length}問
               </span>
             </button>
@@ -148,32 +176,38 @@ export function DashboardView({
       </div>
 
       {/* Main Course Hero Card */}
-      <section className="mb-6 rounded-2xl border border-slate-800/80 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/30 p-5 sm:p-6">
+      <section
+        className="mb-6 rounded-2xl border border-[var(--border-main)] p-5 shadow-sm sm:p-6"
+        style={{
+          background:
+            "linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-surface) 60%, var(--bg-hero-end) 100%)",
+        }}
+      >
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="max-w-2xl">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               {selectedCourse.isBuiltin ? (
-                <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+                <span className="rounded-full border border-[#f7931e]/40 bg-[var(--openid-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--openid-text)]">
                   標準コース
                 </span>
               ) : (
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                   インポート教材
                 </span>
               )}
               {selectedCourse.tags.map((tag) => (
                 <span
                   key={tag}
-                  className="rounded-full bg-slate-800/80 px-2.5 py-0.5 text-[11px] text-slate-400"
+                  className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] text-[var(--text-muted)]"
                 >
                   #{tag}
                 </span>
               ))}
             </div>
-            <h2 className="text-xl font-bold text-white sm:text-2xl">
+            <h2 className="text-xl font-bold text-[var(--text-main)] sm:text-2xl">
               {selectedCourse.title}
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
               {selectedCourse.description}
             </p>
           </div>
@@ -181,7 +215,7 @@ export function DashboardView({
           <div className="flex items-center gap-2 self-start">
             <button
               onClick={() => onResetProgress(selectedCourse.id)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-amber-500/40 hover:text-amber-300"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-muted)] transition hover:border-[#f7931e]/50 hover:text-[var(--openid-text)]"
               title="このコースの進捗をリセット"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -190,7 +224,7 @@ export function DashboardView({
             {!selectedCourse.isBuiltin && (
               <button
                 onClick={() => onDeleteCourse(selectedCourse.id)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-muted)] transition hover:border-rose-500/50 hover:text-rose-500"
                 title="このカスタムコースを削除"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -204,25 +238,25 @@ export function DashboardView({
         <div className="mt-6">
           <div className="mb-2 flex items-end justify-between">
             <div>
-              <span className="text-xs font-medium text-slate-400">
+              <span className="text-xs font-medium text-[var(--text-muted)]">
                 コース全体習熟度（ゴール: 100%）
               </span>
               <div className="mt-0.5 flex items-baseline gap-2">
-                <span className="text-3xl font-bold tabular-nums text-white">
+                <span className="text-3xl font-bold tabular-nums text-[var(--text-main)]">
                   {stats.overallProgress}%
                 </span>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-[var(--text-muted)]">
                   定着済み {stats.masteredCount} / {stats.totalQuestions} 問
                 </span>
               </div>
             </div>
-            <div className="text-right text-xs text-slate-400">
+            <div className="text-right text-xs text-[var(--text-muted)]">
               回答済み: {stats.answeredCount} / {stats.totalQuestions}
             </div>
           </div>
-          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-3 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-400 transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-[#f7931e] via-amber-500 to-emerald-500 transition-all duration-500"
               style={{ width: `${stats.overallProgress}%` }}
             />
           </div>
@@ -236,21 +270,21 @@ export function DashboardView({
             className={cn(
               "group flex flex-col justify-between rounded-xl border p-4 text-left transition",
               stats.dueCount > 0
-                ? "border-amber-500/40 bg-amber-500/10 hover:border-amber-400/70 hover:bg-amber-500/15"
-                : "cursor-not-allowed border-slate-800/70 bg-slate-900/40 opacity-50"
+                ? "border-[#f7931e]/50 bg-[var(--openid-soft)] hover:border-[#f7931e]"
+                : "cursor-not-allowed border-[var(--border-main)] bg-[var(--bg-subtle)] opacity-55"
             )}
           >
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--openid-text)]">
                 <Clock className="h-4 w-4" />
-                今日の復習 (SRS)
+                今日の復習
               </span>
-              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-200">
+              <span className="rounded-full bg-[#f7931e]/20 px-2 py-0.5 text-xs font-bold text-[var(--openid-text)]">
                 {stats.dueCount}問
               </span>
             </div>
-            <p className="mt-2 text-xs text-slate-400">
-              忘却曲線に沿って復習タイミングが来た問題を出題
+            <p className="mt-2 text-xs text-[var(--text-muted)]">
+              復習タイミングが来た問題・間違えた問題を出題
             </p>
           </button>
 
@@ -260,20 +294,20 @@ export function DashboardView({
             className={cn(
               "group flex flex-col justify-between rounded-xl border p-4 text-left transition",
               stats.unseenCount > 0
-                ? "border-indigo-500/40 bg-indigo-500/10 hover:border-indigo-400/70 hover:bg-indigo-500/15"
-                : "cursor-not-allowed border-slate-800/70 bg-slate-900/40 opacity-50"
+                ? "border-sky-500/40 bg-sky-500/10 hover:border-sky-500/70"
+                : "cursor-not-allowed border-[var(--border-main)] bg-[var(--bg-subtle)] opacity-55"
             )}
           >
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
                 <Sparkles className="h-4 w-4" />
                 未学習を進める
               </span>
-              <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-xs font-bold text-indigo-200">
+              <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-xs font-bold text-sky-700 dark:text-sky-200">
                 残 {stats.unseenCount}問
               </span>
             </div>
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-[var(--text-muted)]">
               まだ解いていない問題から最大5問ずつサクッと挑戦
             </p>
           </button>
@@ -284,22 +318,22 @@ export function DashboardView({
             className={cn(
               "group flex flex-col justify-between rounded-xl border p-4 text-left transition",
               stats.dueCount + stats.unseenCount > 0
-                ? "border-emerald-500/30 bg-emerald-500/10 hover:border-emerald-400/60 hover:bg-emerald-500/15"
-                : "cursor-not-allowed border-slate-800/70 bg-slate-900/40 opacity-50"
+                ? "border-emerald-500/40 bg-emerald-500/10 hover:border-emerald-500/70"
+                : "cursor-not-allowed border-[var(--border-main)] bg-[var(--bg-subtle)] opacity-55"
             )}
           >
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                 <Flame className="h-4 w-4" />
                 隙間時間5問ドリル
               </span>
               {stats.dueCount + stats.unseenCount > 0 ? (
-                <Play className="h-4 w-4 text-emerald-300 transition group-hover:translate-x-0.5" />
+                <Play className="h-4 w-4 text-emerald-600 transition group-hover:translate-x-0.5 dark:text-emerald-300" />
               ) : (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               )}
             </div>
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-[var(--text-muted)]">
               {stats.dueCount + stats.unseenCount > 0
                 ? "復習期限が来た問題・未学習から最大5問（復習待ちは除外）"
                 : "今の復習・未学習はすべて完了！次回期限まで待機中です"}
@@ -308,18 +342,18 @@ export function DashboardView({
 
           <button
             onClick={() => onStartQuiz({ type: "all" })}
-            className="group flex flex-col justify-between rounded-xl border border-slate-700/80 bg-slate-800/40 p-4 text-left transition hover:border-slate-600 hover:bg-slate-800/70"
+            className="group flex flex-col justify-between rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4 text-left transition hover:border-[var(--border-strong)]"
           >
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <Target className="h-4 w-4" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-main)]">
+                <Target className="h-4 w-4 text-[#f7931e]" />
                 全問通しチャレンジ
               </span>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-[var(--text-muted)]">
                 {stats.totalQuestions}問
               </span>
             </div>
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-[var(--text-muted)]">
               コース内のすべての問題を順番に解いて総復習
             </p>
           </button>
@@ -328,25 +362,27 @@ export function DashboardView({
 
       {/* Radar Chart & Category Breakdown */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 lg:col-span-5">
+        <section className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-5 shadow-sm lg:col-span-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">
+            <h3 className="text-sm font-semibold text-[var(--text-main)]">
               分野別スキルバランス
             </h3>
-            <span className="text-xs text-slate-400">習熟度 (0〜100%)</span>
+            <span className="text-xs text-[var(--text-muted)]">
+              習熟度 (0〜100%)
+            </span>
           </div>
-          <CategoryRadarChart stats={stats.categoryStats} />
-          <p className="mt-2 text-center text-xs text-slate-500">
+          <CategoryRadarChart stats={stats.categoryStats} theme={theme} />
+          <p className="mt-2 text-center text-xs text-[var(--text-subtle)]">
             へこんでいる分野を右の一覧から選ぶと集中演習できます
           </p>
         </section>
 
-        <section className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 lg:col-span-7">
+        <section className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-5 shadow-sm lg:col-span-7">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">
+            <h3 className="text-sm font-semibold text-[var(--text-main)]">
               分野別ドリル（タップで集中演習）
             </h3>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-[var(--text-muted)]">
               全 {selectedCourse.categories.length} 分野
             </span>
           </div>
@@ -365,49 +401,49 @@ export function DashboardView({
                       categoryId: cat.categoryId,
                     })
                   }
-                  className="group w-full rounded-xl border border-slate-800/80 bg-slate-950/50 p-3.5 text-left transition hover:border-indigo-500/50 hover:bg-slate-900"
+                  className="group w-full rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-3.5 text-left transition hover:border-[#f7931e]/60"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-100 group-hover:text-indigo-300">
+                        <span className="font-semibold text-[var(--text-main)] group-hover:text-[var(--openid-text)]">
                           {cat.categoryName}
                         </span>
                         {cat.averageMastery >= 80 && (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                         )}
                         {cat.dueCount > 0 && (
-                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                          <span className="rounded bg-[var(--openid-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--openid-text)]">
                             復習 {cat.dueCount}
                           </span>
                         )}
                       </div>
                       {catInfo?.description && (
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                        <p className="mt-0.5 truncate text-xs text-[var(--text-subtle)]">
                           {catInfo.description}
                         </p>
                       )}
                     </div>
                     <div className="shrink-0 text-right">
-                      <span className="text-sm font-bold tabular-nums text-white">
+                      <span className="text-sm font-bold tabular-nums text-[var(--text-main)]">
                         {cat.averageMastery}%
                       </span>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-[var(--text-subtle)]">
                         全{cat.totalQuestions}問 / 未学習{" "}
                         {cat.totalQuestions - cat.answeredCount} / 定着{" "}
                         {cat.masteredCount}
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-main)]">
                     <div
                       className={cn(
                         "h-full rounded-full transition-all duration-300",
                         cat.averageMastery >= 80
-                          ? "bg-emerald-400"
+                          ? "bg-emerald-500"
                           : cat.averageMastery >= 40
-                          ? "bg-indigo-400"
-                          : "bg-slate-500"
+                          ? "bg-[#f7931e]"
+                          : "bg-slate-400 dark:bg-slate-500"
                       )}
                       style={{ width: `${cat.averageMastery}%` }}
                     />

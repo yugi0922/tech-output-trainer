@@ -4,6 +4,6 @@
   "description": "エンジニアリング仕様・アーキテクチャ知識のアウトプット定着アプリ",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#020617"
+  "background_color": "#0b0e14",
+  "theme_color": "#f7931e"
 }

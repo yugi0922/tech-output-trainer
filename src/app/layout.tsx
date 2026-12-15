@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#020617",
+  themeColor: "#0b0e14",
 };
 
 export default function RootLayout({
@@ -20,10 +20,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ja" className="dark">
-      <body className="min-h-screen bg-slate-950 text-slate-100">
-        {children}
-      </body>
+    <html lang="ja" className="dark" suppressHydrationWarning>
+      <body className="min-h-screen">{children}</body>
     </html>
   );
 }

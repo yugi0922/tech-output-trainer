@@ -105,30 +105,30 @@ export function AuthModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-main)] bg-[var(--bg-surface)] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-[var(--border-main)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-400">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--openid-soft)] text-[#f7931e]">
               {configured ? (
                 <Cloud className="h-4 w-4" />
               ) : (
-                <CloudOff className="h-4 w-4 text-slate-400" />
+                <CloudOff className="h-4 w-4 text-[var(--text-muted)]" />
               )}
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">
+              <h2 className="text-base font-bold text-[var(--text-main)]">
                 クラウド同期（PC・スマホ連携）
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--text-muted)]">
                 Supabase で進捗とAI教材を同期します
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-main)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -137,56 +137,39 @@ export function AuthModal({
         {/* Body */}
         <div className="p-5">
           {!configured ? (
-            <div className="space-y-3 text-xs leading-relaxed text-slate-300">
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-amber-200">
+            <div className="space-y-3 text-xs leading-relaxed text-[var(--text-muted)]">
+              <div className="rounded-xl border border-[#f7931e]/40 bg-[var(--openid-soft)] p-3.5 text-[var(--openid-text)]">
                 現在は<strong>ローカルモード</strong>で動作しています（Supabaseの環境変数が未設定です）。
               </div>
               <p>
                 PC・スマホ間で同期を有効にするには、プロジェクト内の{" "}
-                <code className="rounded bg-slate-800 px-1.5 py-0.5 text-indigo-300">
+                <code className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--openid-text)]">
                   DEPLOY_GUIDE.md
                 </code>{" "}
-                の手順に沿って以下を設定してください：
+                の手順に沿って設定してください。
               </p>
-              <ol className="list-decimal space-y-1.5 pl-4 text-slate-400">
-                <li>Supabase で無料プロジェクトを作成</li>
-                <li>
-                  <code className="text-slate-200">supabase/schema.sql</code>{" "}
-                  を SQL Editor で実行
-                </li>
-                <li>
-                  <code className="text-slate-200">
-                    NEXT_PUBLIC_SUPABASE_URL
-                  </code>{" "}
-                  と{" "}
-                  <code className="text-slate-200">
-                    NEXT_PUBLIC_SUPABASE_ANON_KEY
-                  </code>{" "}
-                  を <code className="text-slate-200">.env.local</code>（または Vercel）に設定
-                </li>
-              </ol>
             </div>
           ) : user ? (
             <div className="space-y-4">
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" />
                   クラウド同期中
                 </div>
-                <div className="mt-1 font-mono text-sm text-white">
+                <div className="mt-1 font-mono text-sm text-[var(--text-main)]">
                   {user.email}
                 </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  回答履歴・SRSスケジュール・インポート教材は自動で同期されます。
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  回答履歴・復習スケジュール・インポート教材は自動で同期されます。
                 </p>
               </div>
 
               {(localDataCount.courses > 0 || localDataCount.progress > 0) && (
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                  <div className="text-xs font-semibold text-slate-200">
+                <div className="rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
+                  <div className="text-xs font-semibold text-[var(--text-main)]">
                     この端末のローカルデータをクラウドへ移行
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
                     ログイン前に保存されたデータ（教材 {localDataCount.courses}
                     件 / 進捗 {localDataCount.progress}問）をクラウドへ取り込めます。
                   </p>
@@ -194,7 +177,7 @@ export function AuthModal({
                     type="button"
                     disabled={loading}
                     onClick={handleMigrate}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#f7931e]/40 bg-[var(--openid-soft)] px-3 py-2 text-xs font-semibold text-[var(--openid-text)] transition hover:bg-[#f7931e]/20 disabled:opacity-50"
                   >
                     <UploadCloud className="h-4 w-4" />
                     ローカルデータをクラウドへ移行
@@ -203,12 +186,12 @@ export function AuthModal({
               )}
 
               {message && (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
                   {message}
                 </div>
               )}
               {error && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200">
                   {error}
                 </div>
               )}
@@ -217,7 +200,7 @@ export function AuthModal({
                 type="button"
                 disabled={loading}
                 onClick={handleSignOut}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--text-main)] transition hover:border-[#f7931e]"
               >
                 <LogOut className="h-4 w-4" />
                 ログアウト（ローカルモードに戻る）
@@ -225,8 +208,7 @@ export function AuthModal({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Mode Toggle */}
-              <div className="grid grid-cols-2 rounded-xl bg-slate-950 p-1">
+              <div className="grid grid-cols-2 rounded-xl bg-[var(--bg-subtle)] p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -236,8 +218,8 @@ export function AuthModal({
                   }}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
                     mode === "signin"
-                      ? "bg-indigo-600 text-white"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-[#f7931e] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
                   }`}
                 >
                   <LogIn className="h-3.5 w-3.5" />
@@ -252,8 +234,8 @@ export function AuthModal({
                   }}
                   className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
                     mode === "signup"
-                      ? "bg-indigo-600 text-white"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-[#f7931e] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
                   }`}
                 >
                   <UserPlus className="h-3.5 w-3.5" />
@@ -263,7 +245,7 @@ export function AuthModal({
 
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-main)]">
                     メールアドレス
                   </label>
                   <input
@@ -272,11 +254,11 @@ export function AuthModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none focus:border-[#f7931e]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                  <label className="mb-1 block text-xs font-medium text-[var(--text-main)]">
                     パスワード（6文字以上）
                   </label>
                   <input
@@ -286,20 +268,20 @@ export function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none focus:border-[#f7931e]"
                   />
                 </div>
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+                <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
 
               {message && (
-                <div className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                <div className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{message}</span>
                 </div>
@@ -308,7 +290,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                className="w-full rounded-xl bg-[#f7931e] py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--openid-hover)] disabled:opacity-50"
               >
                 {loading
                   ? "処理中..."

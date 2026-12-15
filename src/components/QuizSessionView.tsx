@@ -13,10 +13,12 @@ import {
   Lightbulb,
   Link2,
   ListOrdered,
+  Moon,
   RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
+  Sun,
   Trophy,
   XCircle,
 } from "lucide-react";
@@ -38,6 +40,8 @@ interface QuizSessionViewProps {
   course: Course;
   questions: Question[];
   progressMap: ProgressMap;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
   onRecordAnswer: (
     questionId: string,
     isCorrect: boolean,
@@ -53,15 +57,18 @@ const DIFFICULTY_LABELS: Record<
 > = {
   basic: {
     label: "初級",
-    className: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
+    className:
+      "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-300",
   },
   intermediate: {
     label: "中級",
-    className: "bg-indigo-500/15 text-indigo-300 ring-indigo-500/30",
+    className:
+      "bg-sky-500/15 text-sky-700 ring-sky-500/30 dark:text-sky-300",
   },
   advanced: {
     label: "上級",
-    className: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
+    className:
+      "bg-[#f7931e]/15 text-[var(--openid-text)] ring-[#f7931e]/40",
   },
 };
 
@@ -76,11 +83,11 @@ const TYPE_LABELS: Record<Question["type"], string> = {
 };
 
 const PAIR_BADGE_COLORS = [
-  "bg-indigo-500 text-white",
-  "bg-emerald-500 text-slate-950",
-  "bg-amber-400 text-slate-950",
-  "bg-sky-400 text-slate-950",
-  "bg-pink-500 text-white",
+  "bg-[#f7931e] text-white",
+  "bg-emerald-500 text-white",
+  "bg-sky-500 text-white",
+  "bg-rose-500 text-white",
+  "bg-violet-500 text-white",
 ];
 
 function normalizeText(value: string): string {
@@ -98,7 +105,6 @@ function deterministicShuffle<T>(items: T[], seedStr: string): T[] {
     const j = seed % (i + 1);
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-  // Avoid accidentally keeping exact original order if >= 2 items
   if (arr.length >= 2 && arr.every((v, idx) => v === items[idx])) {
     [arr[0], arr[1]] = [arr[1], arr[0]];
   }
@@ -109,25 +115,22 @@ export function QuizSessionView({
   course,
   questions,
   progressMap,
+  theme,
+  onToggleTheme,
   onRecordAnswer,
   onRetryQuestions,
   onExit,
 }: QuizSessionViewProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
-  // Choice & Spot Flaw
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
-  // Fill-in-Blank
   const [blankAnswers, setBlankAnswers] = useState<Record<string, string>>({});
   const [activeBlankId, setActiveBlankId] = useState<string | null>(null);
   const [freeTextMode, setFreeTextMode] = useState(false);
-  // Ordering
   const [orderedIds, setOrderedIds] = useState<string[]>([]);
-  // Matching: map leftId -> rightId
   const [activeLeftId, setActiveLeftId] = useState<string | null>(null);
   const [matchedRightByLeft, setMatchedRightByLeft] = useState<
     Record<string, string>
   >({});
-  // Self-Check
   const [revealedCheckPoints, setRevealedCheckPoints] = useState(false);
   const [checkedPointIndices, setCheckedPointIndices] = useState<number[]>([]);
 
@@ -268,14 +271,12 @@ export function QuizSessionView({
     if (submitted || !activeLeftId) return;
     setMatchedRightByLeft((prev) => {
       const next = { ...prev };
-      // Remove rightId if previously assigned to another leftId
       for (const [lId, rId] of Object.entries(next)) {
         if (rId === rightId) delete next[lId];
       }
       next[activeLeftId] = rightId;
       return next;
     });
-    // Auto-advance to next unmatched left item
     if (question?.matchingPairs) {
       const nextUnmatched = question.matchingPairs.find(
         (p) => p.id !== activeLeftId && !matchedRightByLeft[p.id]
@@ -380,40 +381,44 @@ export function QuizSessionView({
 
     return (
       <div className="mx-auto flex min-h-[80vh] max-w-xl flex-col items-center justify-center px-4 py-10">
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/20 text-indigo-400 ring-1 ring-indigo-500/30">
+        <div className="w-full rounded-2xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--openid-soft)] text-[#f7931e] ring-1 ring-[#f7931e]/35">
             <Trophy className="h-8 w-8" />
           </div>
-          <h2 className="text-2xl font-bold text-white">セッション完了！</h2>
-          <p className="mt-1 text-sm text-slate-400">{course.title}</p>
+          <h2 className="text-2xl font-bold text-[var(--text-main)]">
+            セッション完了！
+          </h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            {course.title}
+          </p>
 
           <div className="mt-6 grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <div className="text-xs text-slate-400">正答数</div>
-              <div className="mt-1 text-2xl font-bold text-white">
+            <div className="rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
+              <div className="text-xs text-[var(--text-muted)]">正答数</div>
+              <div className="mt-1 text-2xl font-bold text-[var(--text-main)]">
                 {correctCount}{" "}
-                <span className="text-sm font-normal text-slate-500">
+                <span className="text-sm font-normal text-[var(--text-subtle)]">
                   / {sessionResults.length}
                 </span>
               </div>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <div className="text-xs text-slate-400">正答率</div>
-              <div className="mt-1 text-2xl font-bold text-emerald-400">
+            <div className="rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
+              <div className="text-xs text-[var(--text-muted)]">正答率</div>
+              <div className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                 {accuracy}%
               </div>
             </div>
           </div>
 
-          <p className="mt-5 text-xs text-slate-400">
-            各問題の習熟度と次回の復習スケジュール（SRS）を更新しました。
+          <p className="mt-5 text-xs text-[var(--text-muted)]">
+            各問題の習熟度と次回の復習スケジュールを更新しました。
           </p>
 
           <div className="mt-6 space-y-2.5">
             {wrongQuestions.length > 0 && (
               <button
                 onClick={() => onRetryQuestions(wrongQuestions)}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#f7931e] px-5 py-3 text-sm font-bold text-white transition hover:bg-[var(--openid-hover)]"
               >
                 <RotateCcw className="h-4 w-4" />
                 間違えた問題だけ今すぐやり直す（{wrongQuestions.length}問）
@@ -421,7 +426,7 @@ export function QuizSessionView({
             )}
             <button
               onClick={onExit}
-              className="w-full rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-5 py-3 text-sm font-semibold text-[var(--text-main)] transition hover:border-[#f7931e]"
             >
               ダッシュボードへ戻る
             </button>
@@ -436,7 +441,7 @@ export function QuizSessionView({
     const parts = question.prompt.split(/(\{\{\d+\}\})/g);
 
     return (
-      <div className="text-base leading-loose text-slate-100 sm:text-lg">
+      <div className="text-base leading-loose text-[var(--text-main)] sm:text-lg">
         {parts.map((part, idx) => {
           const match = part.match(/^\{\{(\d+)\}\}$/);
           if (!match) return <span key={idx}>{part}</span>;
@@ -446,10 +451,10 @@ export function QuizSessionView({
           const isActive = effectiveActiveBlankId === blankId && !submitted;
 
           let statusStyle =
-            "border-slate-600 bg-slate-800/80 text-indigo-300 hover:border-indigo-400";
+            "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--openid-text)] hover:border-[#f7931e]";
           if (isActive) {
             statusStyle =
-              "border-indigo-400 bg-indigo-500/20 text-indigo-200 ring-2 ring-indigo-500/40";
+              "border-[#f7931e] bg-[var(--openid-soft)] text-[var(--openid-text)] ring-2 ring-[#f7931e]/35";
           }
           if (submitted && blank) {
             const accepted = [blank.answer, ...(blank.aliases ?? [])].map(
@@ -457,8 +462,8 @@ export function QuizSessionView({
             );
             const ok = accepted.includes(normalizeText(value));
             statusStyle = ok
-              ? "border-emerald-500 bg-emerald-500/20 text-emerald-200"
-              : "border-rose-500 bg-rose-500/20 text-rose-200 line-through";
+              ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
+              : "border-rose-500 bg-rose-500/15 text-rose-700 line-through dark:text-rose-200";
           }
 
           return (
@@ -481,7 +486,7 @@ export function QuizSessionView({
                 ![blank.answer, ...(blank.aliases ?? [])]
                   .map(normalizeText)
                   .includes(normalizeText(value)) && (
-                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-xs font-semibold text-emerald-300">
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {blank.answer}
                   </span>
                 )}
@@ -504,64 +509,76 @@ export function QuizSessionView({
       rating: "again",
       label: "もう一度",
       color:
-        "border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20",
+        "border-rose-500/40 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-200",
     },
     {
       rating: "hard",
       label: "難しい",
       color:
-        "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20",
+        "border-[#f7931e]/50 bg-[var(--openid-soft)] text-[var(--openid-text)] hover:bg-[#f7931e]/20",
     },
     {
       rating: "good",
       label: "普通",
       color:
-        "border-indigo-500/40 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/20",
+        "border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-200",
     },
     {
       rating: "easy",
       label: "簡単",
       color:
-        "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20",
+        "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-200",
     },
   ];
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
       {/* Top Session Bar */}
-      <div className="mb-5 flex items-center justify-between gap-4">
+      <div className="mb-5 flex items-center justify-between gap-3">
         <button
           onClick={onExit}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-main)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           中断
         </button>
 
         <div className="flex-1">
-          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+          <div className="mb-1 flex justify-between text-[11px] text-[var(--text-muted)]">
             <span>
               問題 {currentIndex + 1} / {questions.length}
             </span>
             <span>{progressPct}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
             <div
-              className="h-full rounded-full bg-indigo-500 transition-all duration-300"
+              className="h-full rounded-full bg-[#f7931e] transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
         </div>
+
+        <button
+          onClick={onToggleTheme}
+          className="rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-muted)] transition hover:text-[var(--text-main)]"
+          title="テーマ切替"
+        >
+          {theme === "dark" ? (
+            <Sun className="h-4 w-4 text-[#f7931e]" />
+          ) : (
+            <Moon className="h-4 w-4 text-slate-700" />
+          )}
+        </button>
       </div>
 
       {/* Question Card */}
-      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/70 p-5 sm:p-7">
+      <div className="rounded-2xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-5 shadow-sm sm:p-7">
         {/* Badges */}
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="rounded-md bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+          <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-main)]">
             {categoryName}
           </span>
-          <span className="rounded-md bg-slate-800/80 px-2.5 py-0.5 text-xs text-slate-400">
+          <span className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-0.5 text-xs text-[var(--text-muted)]">
             {TYPE_LABELS[question.type]}
           </span>
           <span
@@ -574,13 +591,13 @@ export function QuizSessionView({
           </span>
         </div>
 
-        <h2 className="mb-3 text-lg font-bold text-white sm:text-xl">
+        <h2 className="mb-3 text-lg font-bold text-[var(--text-main)] sm:text-xl">
           {question.title}
         </h2>
 
         {question.mermaidDiagram && (
           <div className="mb-5">
-            <MermaidDiagram chart={question.mermaidDiagram} />
+            <MermaidDiagram chart={question.mermaidDiagram} theme={theme} />
           </div>
         )}
 
@@ -589,7 +606,7 @@ export function QuizSessionView({
           {question.type === "fill_in_blank" ? (
             renderFillInBlankPrompt()
           ) : (
-            <p className="text-base leading-relaxed text-slate-200">
+            <p className="text-base leading-relaxed text-[var(--text-main)]">
               {question.prompt}
             </p>
           )}
@@ -604,39 +621,44 @@ export function QuizSessionView({
               <button
                 type="button"
                 onClick={() => setShowHint((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#f7931e]/40 bg-[var(--openid-soft)] px-3 py-1.5 text-xs font-medium text-[var(--openid-text)] transition hover:bg-[#f7931e]/20"
               >
-                <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
+                <HelpCircle className="h-3.5 w-3.5 text-[#f7931e]" />
                 {showHint
                   ? "ヒント・調べる道しるべを閉じる"
                   : "考えるヒント・調べる道しるべを見る"}
               </button>
 
               {showHint && (
-                <div className="mt-2.5 space-y-3 rounded-xl border border-amber-500/25 bg-amber-950/20 p-4 text-xs leading-relaxed text-slate-200">
+                <div className="mt-2.5 space-y-3 rounded-xl border border-[#f7931e]/30 bg-[var(--bg-subtle)] p-4 text-xs leading-relaxed text-[var(--text-main)]">
                   {question.hint && (
                     <div>
-                      <div className="mb-1 flex items-center gap-1.5 font-semibold text-amber-300">
+                      <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--openid-text)]">
                         <Lightbulb className="h-3.5 w-3.5" />
                         思考のヒント
                       </div>
-                      <p className="text-slate-300">{question.hint}</p>
+                      <p className="text-[var(--text-muted)]">
+                        {question.hint}
+                      </p>
                     </div>
                   )}
 
                   {question.hintMermaidDiagram && (
                     <div className="pt-1">
-                      <div className="mb-1.5 font-semibold text-amber-300">
+                      <div className="mb-1.5 font-semibold text-[var(--openid-text)]">
                         フローの枠組みヒント
                       </div>
-                      <MermaidDiagram chart={question.hintMermaidDiagram} />
+                      <MermaidDiagram
+                        chart={question.hintMermaidDiagram}
+                        theme={theme}
+                      />
                     </div>
                   )}
 
                   {question.searchKeywords &&
                     question.searchKeywords.length > 0 && (
-                      <div className="border-t border-amber-500/15 pt-2.5">
-                        <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-sky-300">
+                      <div className="border-t border-[var(--border-main)] pt-2.5">
+                        <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-300">
                           <Compass className="h-3.5 w-3.5" />
                           分からないときに調べる道しるべ（タップで検索）
                         </div>
@@ -649,7 +671,7 @@ export function QuizSessionView({
                               )}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/20"
+                              className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-200"
                             >
                               <Search className="h-3 w-3" />
                               {kw}
@@ -670,7 +692,7 @@ export function QuizSessionView({
           question.options && (
             <div className="space-y-2.5">
               {question.type === "multiple_choice" && !submitted && (
-                <p className="text-xs text-indigo-300">
+                <p className="text-xs font-medium text-[var(--openid-text)]">
                   ※ 該当するものをすべて選択してください
                 </p>
               )}
@@ -681,20 +703,20 @@ export function QuizSessionView({
                 ).includes(opt.id);
 
                 let style =
-                  "border-slate-800 bg-slate-950/60 text-slate-200 hover:border-slate-600 hover:bg-slate-800/60";
+                  "border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-main)] hover:border-[#f7931e]/60";
                 if (!submitted && selected) {
                   style =
-                    "border-indigo-500 bg-indigo-500/15 text-white ring-1 ring-indigo-500/40";
+                    "border-[#f7931e] bg-[var(--openid-soft)] text-[var(--text-main)] ring-1 ring-[#f7931e]/40";
                 } else if (submitted) {
                   if (isRightOption) {
                     style =
-                      "border-emerald-500/70 bg-emerald-500/15 text-emerald-100";
+                      "border-emerald-500/70 bg-emerald-500/15 text-emerald-900 dark:text-emerald-100";
                   } else if (selected && !isRightOption) {
                     style =
-                      "border-rose-500/70 bg-rose-500/15 text-rose-200";
+                      "border-rose-500/70 bg-rose-500/15 text-rose-900 dark:text-rose-200";
                   } else {
                     style =
-                      "border-slate-800/60 bg-slate-950/30 text-slate-500";
+                      "border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-subtle)] opacity-60";
                   }
                 }
 
@@ -713,18 +735,18 @@ export function QuizSessionView({
                       className={cn(
                         "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-xs font-bold",
                         selected
-                          ? "border-indigo-400 bg-indigo-500 text-white"
-                          : "border-slate-700 bg-slate-900 text-slate-400"
+                          ? "border-[#f7931e] bg-[#f7931e] text-white"
+                          : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
                       )}
                     >
                       {String.fromCharCode(65 + idx)}
                     </span>
                     <span className="flex-1 leading-relaxed">{opt.text}</span>
                     {submitted && isRightOption && (
-                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
                     )}
                     {submitted && selected && !isRightOption && (
-                      <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+                      <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" />
                     )}
                   </button>
                 );
@@ -736,15 +758,15 @@ export function QuizSessionView({
         {question.type === "fill_in_blank" &&
           question.blanks &&
           !submitted && (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <div className="rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-400">
+                <span className="text-xs font-medium text-[var(--text-muted)]">
                   空欄 ({effectiveActiveBlankId}) に入る語句を選択または入力
                 </span>
                 <button
                   type="button"
                   onClick={() => setFreeTextMode((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-main)]"
                 >
                   <Keyboard className="h-3 w-3" />
                   {freeTextMode ? "チップ選択に戻す" : "直接入力モード"}
@@ -755,7 +777,7 @@ export function QuizSessionView({
                 <div className="space-y-2.5">
                   {question.blanks.map((blank) => (
                     <div key={blank.id} className="flex items-center gap-2">
-                      <span className="w-8 font-mono text-xs text-slate-400">
+                      <span className="w-8 font-mono text-xs text-[var(--text-muted)]">
                         ({blank.id})
                       </span>
                       <input
@@ -768,7 +790,7 @@ export function QuizSessionView({
                           }))
                         }
                         placeholder="回答を入力..."
-                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white outline-none focus:border-indigo-500"
+                        className="flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-sm text-[var(--text-main)] outline-none focus:border-[#f7931e]"
                       />
                     </div>
                   ))}
@@ -799,8 +821,8 @@ export function QuizSessionView({
                             className={cn(
                               "rounded-lg border px-3.5 py-2 font-mono text-sm font-medium transition",
                               isPicked
-                                ? "border-indigo-400 bg-indigo-500/25 text-indigo-100"
-                                : "border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-500/60 hover:bg-slate-800"
+                                ? "border-[#f7931e] bg-[#f7931e] text-white"
+                                : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:border-[#f7931e]"
                             )}
                           >
                             {choice}
@@ -814,11 +836,11 @@ export function QuizSessionView({
             </div>
           )}
 
-        {/* === TYPE 4: Ordering (フロー並べ替え) === */}
+        {/* === TYPE 4: Ordering === */}
         {question.type === "ordering" && question.sequenceItems && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs text-indigo-300">
-              <span className="inline-flex items-center gap-1.5">
+            <div className="flex items-center justify-between text-xs text-[var(--openid-text)]">
+              <span className="inline-flex items-center gap-1.5 font-medium">
                 <ListOrdered className="h-4 w-4" />
                 正しい時系列順に1つずつタップしてください（もう一度タップで解除）
               </span>
@@ -826,7 +848,7 @@ export function QuizSessionView({
                 <button
                   type="button"
                   onClick={() => setOrderedIds([])}
-                  className="text-slate-400 underline hover:text-white"
+                  className="text-[var(--text-muted)] underline hover:text-[var(--text-main)]"
                 >
                   リセット
                 </button>
@@ -843,14 +865,14 @@ export function QuizSessionView({
                 const isPositionRight = submitted && pickedOrder === correctOrder;
 
                 let style =
-                  "border-slate-800 bg-slate-950/60 text-slate-200 hover:border-slate-600";
+                  "border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-main)] hover:border-[#f7931e]/60";
                 if (!submitted && isPicked) {
                   style =
-                    "border-indigo-500 bg-indigo-500/15 text-white ring-1 ring-indigo-500/30";
+                    "border-[#f7931e] bg-[var(--openid-soft)] text-[var(--text-main)] ring-1 ring-[#f7931e]/35";
                 } else if (submitted) {
                   style = isPositionRight
-                    ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-100"
-                    : "border-rose-500/70 bg-rose-500/15 text-rose-100";
+                    ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-900 dark:text-emerald-100"
+                    : "border-rose-500/70 bg-rose-500/15 text-rose-900 dark:text-rose-100";
                 }
 
                 return (
@@ -868,15 +890,15 @@ export function QuizSessionView({
                       className={cn(
                         "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-xs font-bold",
                         isPicked
-                          ? "border-indigo-400 bg-indigo-500 text-white"
-                          : "border-slate-700 bg-slate-900 text-slate-500"
+                          ? "border-[#f7931e] bg-[#f7931e] text-white"
+                          : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-subtle)]"
                       )}
                     >
                       {isPicked ? pickedOrder + 1 : "−"}
                     </span>
                     <span className="flex-1 leading-relaxed">{item.text}</span>
                     {submitted && !isPositionRight && (
-                      <span className="shrink-0 rounded bg-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-300">
+                      <span className="shrink-0 rounded bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                         正解: {correctOrder + 1}番目
                       </span>
                     )}
@@ -887,11 +909,11 @@ export function QuizSessionView({
           </div>
         )}
 
-        {/* === TYPE 5: Spot Flaw (脆弱性・設計レビュー) === */}
+        {/* === TYPE 5: Spot Flaw === */}
         {question.type === "spot_flaw" && question.flawSnippets && (
           <div className="space-y-2.5">
             {!submitted && (
-              <p className="inline-flex items-center gap-1.5 text-xs text-rose-300">
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-300">
                 <ShieldAlert className="h-4 w-4" />
                 セキュリティ上の欠陥・アンチパターンがあるブロックを
                 {(question.correctFlawIds?.length ?? 1) > 1
@@ -900,7 +922,7 @@ export function QuizSessionView({
                 タップして指摘してください
               </p>
             )}
-            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-3">
+            <div className="space-y-2 rounded-xl border border-[var(--border-main)] bg-slate-950 p-3">
               {question.flawSnippets.map((snippet, idx) => {
                 const selected = selectedOptionIds.includes(snippet.id);
                 const isFlaw = (question.correctFlawIds ?? []).includes(
@@ -908,7 +930,7 @@ export function QuizSessionView({
                 );
 
                 let style =
-                  "border-slate-800/80 bg-slate-900/60 hover:border-slate-600";
+                  "border-slate-800 bg-slate-900/70 hover:border-slate-600";
                 if (!submitted && selected) {
                   style =
                     "border-rose-500 bg-rose-500/15 ring-1 ring-rose-500/40";
@@ -958,19 +980,18 @@ export function QuizSessionView({
           </div>
         )}
 
-        {/* === TYPE 6: Matching (対応づけ) === */}
+        {/* === TYPE 6: Matching === */}
         {question.type === "matching" && question.matchingPairs && (
           <div className="space-y-3">
             {!submitted && (
-              <p className="inline-flex items-center gap-1.5 text-xs text-indigo-300">
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--openid-text)]">
                 <Link2 className="h-4 w-4" />
                 左の項目をタップしてから、対応する右の項目をタップしてペアを結んでください
               </p>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {/* Left Column */}
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--text-muted)]">
                   脅威・要件（左）
                 </div>
                 {question.matchingPairs.map((pair, idx) => {
@@ -989,14 +1010,14 @@ export function QuizSessionView({
                       className={cn(
                         "flex w-full items-center gap-2.5 rounded-xl border p-3 text-left text-xs font-medium transition",
                         isActive
-                          ? "border-indigo-400 bg-indigo-500/20 text-white ring-2 ring-indigo-500/40"
+                          ? "border-[#f7931e] bg-[var(--openid-soft)] text-[var(--text-main)] ring-2 ring-[#f7931e]/40"
                           : submitted
                           ? isRightMatch
-                            ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-100"
-                            : "border-rose-500/70 bg-rose-500/15 text-rose-100"
+                            ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-900 dark:text-emerald-100"
+                            : "border-rose-500/70 bg-rose-500/15 text-rose-900 dark:text-rose-100"
                           : pairedRightId
-                          ? "border-slate-700 bg-slate-800/70 text-slate-100"
-                          : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
+                          ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-main)]"
+                          : "border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:border-[#f7931e]/60"
                       )}
                     >
                       <span
@@ -1013,9 +1034,8 @@ export function QuizSessionView({
                 })}
               </div>
 
-              {/* Right Column */}
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold text-slate-400">
+                <div className="text-[11px] font-semibold text-[var(--text-muted)]">
                   対策・仕様（右）
                 </div>
                 {shuffledMatchingRights.map((rightItem) => {
@@ -1043,11 +1063,11 @@ export function QuizSessionView({
                         "flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-xs font-medium transition",
                         submitted
                           ? isMatchCorrect
-                            ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-100"
-                            : "border-rose-500/70 bg-rose-500/15 text-rose-100"
+                            ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-900 dark:text-emerald-100"
+                            : "border-rose-500/70 bg-rose-500/15 text-rose-900 dark:text-rose-100"
                           : activeLeftId
-                          ? "border-slate-700 bg-slate-900 text-slate-100 hover:border-indigo-400 hover:bg-indigo-500/10"
-                          : "border-slate-800 bg-slate-950/60 text-slate-300"
+                          ? "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:border-[#f7931e] hover:bg-[var(--openid-soft)]"
+                          : "border-[var(--border-main)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
                       )}
                     >
                       <span className="flex-1 leading-snug">
@@ -1066,7 +1086,7 @@ export function QuizSessionView({
                         </span>
                       )}
                       {submitted && !isMatchCorrect && (
-                        <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                        <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                           正:{correctLeftIdx + 1}
                         </span>
                       )}
@@ -1078,12 +1098,12 @@ export function QuizSessionView({
           </div>
         )}
 
-        {/* === TYPE 7: Self-Check (アーキテクト思考カード) === */}
+        {/* === TYPE 7: Self-Check === */}
         {question.type === "self_check" && question.checkPoints && (
           <div className="space-y-3">
             {!revealedCheckPoints ? (
-              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-5 text-center">
-                <p className="text-xs leading-relaxed text-indigo-200">
+              <div className="rounded-xl border border-[#f7931e]/35 bg-[var(--openid-soft)] p-5 text-center">
+                <p className="text-xs leading-relaxed text-[var(--text-main)]">
                   まずは頭の中で30秒ほど「設計上の理由・観点」を整理してみてください。
                   <br />
                   整理できたら下のボタンでチェックリストを開いて自己採点します。
@@ -1091,15 +1111,15 @@ export function QuizSessionView({
                 <button
                   type="button"
                   onClick={() => setRevealedCheckPoints(true)}
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#f7931e] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[var(--openid-hover)]"
                 >
                   <Eye className="h-4 w-4" />
                   押さえるべき観点チェックリストを開く
                 </button>
               </div>
             ) : (
-              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-                <div className="text-xs font-semibold text-indigo-300">
+              <div className="space-y-2 rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4">
+                <div className="text-xs font-semibold text-[var(--openid-text)]">
                   頭の中で思い浮かべられた観点にチェックを入れてください（
                   {checkedPointIndices.length} / {question.checkPoints.length}）
                 </div>
@@ -1114,16 +1134,16 @@ export function QuizSessionView({
                       className={cn(
                         "flex w-full items-start gap-3 rounded-lg border p-3 text-left text-xs leading-relaxed transition",
                         checked
-                          ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-100"
-                          : "border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600"
+                          ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-900 dark:text-emerald-100"
+                          : "border-[var(--border-main)] bg-[var(--bg-surface)] text-[var(--text-main)] hover:border-[#f7931e]/60"
                       )}
                     >
                       <span
                         className={cn(
                           "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-bold",
                           checked
-                            ? "border-emerald-400 bg-emerald-500 text-slate-950"
-                            : "border-slate-600 bg-slate-950 text-transparent"
+                            ? "border-emerald-500 bg-emerald-500 text-white"
+                            : "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-transparent"
                         )}
                       >
                         ✓
@@ -1147,8 +1167,8 @@ export function QuizSessionView({
               className={cn(
                 "w-full rounded-xl py-3.5 text-sm font-semibold transition",
                 canSubmit
-                  ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-500"
-                  : "cursor-not-allowed bg-slate-800 text-slate-500"
+                  ? "bg-[#f7931e] text-white shadow-md shadow-[#f7931e]/25 hover:bg-[var(--openid-hover)]"
+                  : "cursor-not-allowed bg-[var(--bg-subtle)] text-[var(--text-subtle)]"
               )}
             >
               {question.type === "self_check"
@@ -1158,21 +1178,21 @@ export function QuizSessionView({
           </div>
         )}
 
-        {/* Explanation & SRS Rating Section */}
+        {/* Explanation & Rating Section */}
         {submitted && (
-          <div className="mt-6 space-y-5 border-t border-slate-800 pt-6">
+          <div className="mt-6 space-y-5 border-t border-[var(--border-main)] pt-6">
             <div
               className={cn(
                 "flex items-center gap-3 rounded-xl border p-4",
                 isCorrect
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                  : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+                  : "border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200"
               )}
             >
               {isCorrect ? (
-                <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-400" />
+                <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-500" />
               ) : (
-                <XCircle className="h-6 w-6 shrink-0 text-rose-400" />
+                <XCircle className="h-6 w-6 shrink-0 text-rose-500" />
               )}
               <div>
                 <div className="font-bold">
@@ -1185,45 +1205,50 @@ export function QuizSessionView({
                     : "不正解 — 解説を確認しましょう"}
                 </div>
                 <div className="text-xs opacity-80">
-                  下の理解度ボタンを押すと次回の復習間隔（SRS）が自動設定されます
+                  下の理解度ボタンを押すと次回の復習タイミングが自動設定されます
                 </div>
               </div>
             </div>
 
             {/* Explanation Body */}
-            <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm leading-relaxed text-slate-300">
+            <div className="space-y-4 rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4 text-sm leading-relaxed text-[var(--text-main)]">
               {question.whyItMatters && (
-                <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-3.5">
-                  <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-violet-300">
+                <div className="rounded-lg border border-[#f7931e]/35 bg-[var(--openid-soft)] p-3.5">
+                  <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[var(--openid-text)]">
                     <Compass className="h-4 w-4" />
                     なぜこの仕組みが必要なのか（背景・エッセンス）
                   </div>
-                  <p className="text-xs leading-relaxed text-violet-100/90 sm:text-sm">
+                  <p className="text-xs leading-relaxed text-[var(--text-main)] sm:text-sm">
                     {question.whyItMatters}
                   </p>
                 </div>
               )}
 
               <div>
-                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--openid-text)]">
                   <BookMarked className="h-4 w-4" />
                   解説
                 </div>
-                <p>{question.explanation}</p>
+                <p className="text-[var(--text-muted)]">
+                  {question.explanation}
+                </p>
               </div>
 
               {question.explanationMermaidDiagram && (
                 <div>
-                  <div className="mb-2 text-xs font-semibold text-emerald-300">
+                  <div className="mb-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     解答シーケンス・構成図
                   </div>
-                  <MermaidDiagram chart={question.explanationMermaidDiagram} />
+                  <MermaidDiagram
+                    chart={question.explanationMermaidDiagram}
+                    theme={theme}
+                  />
                 </div>
               )}
 
               {question.keyTakeaway && (
-                <div className="flex items-start gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
-                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+                <div className="flex items-start gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-900 dark:text-sky-200">
+                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
                   <div>
                     <span className="font-semibold">実務ポイント: </span>
                     {question.keyTakeaway}
@@ -1233,8 +1258,8 @@ export function QuizSessionView({
 
               {((question.searchKeywords && question.searchKeywords.length > 0) ||
                 (question.references && question.references.length > 0)) && (
-                <div className="border-t border-slate-800/80 pt-3">
-                  <div className="mb-2 text-[11px] font-medium text-slate-400">
+                <div className="border-t border-[var(--border-main)] pt-3">
+                  <div className="mb-2 text-[11px] font-medium text-[var(--text-muted)]">
                     さらに深掘りする（検索・参照仕様）
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -1246,7 +1271,7 @@ export function QuizSessionView({
                         )}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-200 transition hover:bg-sky-500/20"
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-200"
                       >
                         <Search className="h-3 w-3" />
                         {kw}
@@ -1260,7 +1285,7 @@ export function QuizSessionView({
                           href={ref.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400 hover:text-indigo-300"
+                          className="inline-flex items-center gap-1 rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--openid-text)]"
                         >
                           {ref.title}
                           <ExternalLink className="h-3 w-3" />
@@ -1268,7 +1293,7 @@ export function QuizSessionView({
                       ) : (
                         <span
                           key={`ref-${i}`}
-                          className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400"
+                          className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]"
                         >
                           {ref.title}
                         </span>
@@ -1279,10 +1304,10 @@ export function QuizSessionView({
               )}
             </div>
 
-            {/* SRS Rating Buttons */}
+            {/* Rating Buttons */}
             <div>
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
+                <Sparkles className="h-3.5 w-3.5 text-[#f7931e]" />
                 手応えを選んで次へ進む（次回出題タイミング）
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
