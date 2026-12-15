@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JWT暗号・署名方式（HS256/RS256/ES256/EdDSA）＆耐量子計算機暗号（PQC）完全ガイド</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background-color: var(--background, #020617);
+      color: var(--foreground, #f1f5f9);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background,#020617)] text-[var(--foreground,#f1f5f9)] antialiased m-0 p-0">
+  <div class="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8 space-y-6">
+
+    <!-- Header -->
+    <header class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--primary,#818cf8)]">
+        <span class="rounded-full border border-[var(--border,#334155)] px-2.5 py-0.5">JWT / 暗号方式 / セキュリティ</span>
+        <span class="rounded-full border border-[var(--border,#334155)] px-2.5 py-0.5 text-[var(--warning,#fbbf24)]">2026年12月 PQC最新動向対応</span>
+      </div>
+      <h1 class="mt-3 text-xl sm:text-2xl font-bold tracking-tight">
+        JWT暗号・署名方式の仕組みと覚え方 ＆ 耐量子計算機暗号（PQC）への影響
+      </h1>
+      <p class="mt-2 text-sm leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+        <code class="rounded bg-[var(--background,#020617)] px-1.5 py-0.5 font-mono text-[var(--code-foreground,#c7d2fe)]">HS256</code>・<code class="rounded bg-[var(--background,#020617)] px-1.5 py-0.5 font-mono text-[var(--code-foreground,#c7d2fe)]">RS256</code>・<code class="rounded bg-[var(--background,#020617)] px-1.5 py-0.5 font-mono text-[var(--code-foreground,#c7d2fe)]">ES256</code>・<code class="rounded bg-[var(--background,#020617)] px-1.5 py-0.5 font-mono text-[var(--code-foreground,#c7d2fe)]">EdDSA</code> の違いをスッキリ整理し、
+        <strong>Algorithm Confusion 攻撃</strong>の仕組みから、<strong>Anthropic / OpenAI の共同発表を受けた PQC 移行前倒し</strong>が実務設計に与える影響までを解説します。
+      </p>
+    </header>
+
+    <!-- 1. 課題概要 -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6 space-y-3">
+      <h2 class="text-base font-bold">1. 課題概要：なぜ混乱し、なぜ致命的な脆弱性になるのか？</h2>
+      <p class="text-xs sm:text-sm leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+        JWTのアルゴリズム名は <strong>「HS256 / RS256 / PS256 / ES256」</strong> と1文字違いで非常に紛らわしいですが、実は裏側では
+        <strong>「同じ1つの鍵を使う（共通鍵：HS系）」</strong> か <strong>「秘密鍵と公開鍵のペアを使う（非対称：RS/PS/ES/Ed系）」</strong> かという決定的な違いがあります。
+      </p>
+      <div class="rounded-xl border border-[var(--error,#f87171)]/40 bg-[var(--background,#020617)] p-4 text-xs leading-relaxed">
+        <div class="font-bold text-[var(--error,#f87171)]">混乱が生む致命的バグ：Algorithm Confusion Attack（RS256 → HS256）</div>
+        <p class="mt-1 text-[var(--muted-foreground,#94a3b8)]">
+          APIサーバーが JWT のヘッダーに書かれた <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">alg</code> をそのまま信じて検証する実装になっていると、攻撃者がヘッダーを <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">HS256</code> に書き換え、<strong>誰でも入手できる「RS256の公開鍵」を共通鍵として使って偽造JWTに署名</strong>して通過させてしまうことができます。
+        </p>
+      </div>
+    </section>
+
+    <!-- 2. 前提の用語 -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6">
+      <h2 class="text-base font-bold">2. 前提の用語（ここだけ押さえればOK）</h2>
+      <div class="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3.5">
+          <div class="font-bold text-[var(--primary,#818cf8)]">署名（JWS） vs 暗号化（JWE）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            通常のJWT（JWS）は<strong>「改ざんされていない証明（署名）」</strong>であり、中身はBase64URLエンコードされているだけで誰でも読めます。中身を隠す（暗号化）のは別仕様の JWE です。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3.5">
+          <div class="font-bold text-[var(--warning,#fbbf24)]">共通鍵（対称 / HMAC）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            <strong>署名する側</strong>と<strong>検証する側</strong>が「まったく同じ1つの秘密文字列」を共有する方式。高速だが、検証サーバーが1台でも漏洩すると誰でも偽造可能になります。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3.5">
+          <div class="font-bold text-[var(--success,#34d399)]">公開鍵（非対称 / RSA・楕円曲線）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            <strong>秘密鍵（認可サーバーだけが保持）</strong>で署名し、<strong>公開鍵（誰でも取得可能）</strong>で検証する方式。公開鍵が流出しても署名の偽造はできません。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3.5">
+          <div class="font-bold">JWKS &amp; 暗号アジリティ（Crypto Agility）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            <strong>JWKS</strong> は公開鍵一覧を配布するURL（<code class="font-mono text-[var(--code-foreground,#c7d2fe)]">/.well-known/jwks.json</code>）。<strong>暗号アジリティ</strong>は、将来アルゴリズムが危殆化してもコード大改修なしで新しい暗号へ切り替えられる設計力のこと。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 概要図（インフォグラフィック）＆ 仕組み・覚え方・比較 -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6 space-y-5">
+      <div>
+        <h2 class="text-base font-bold">3. それぞれの暗号化の仕組み・覚え方・メリット／デメリット</h2>
+        <p class="mt-1 text-xs text-[var(--muted-foreground,#94a3b8)]">
+          まずは全体の構造を図で掴み、名前のルールを覚えてしまいましょう。
+        </p>
+      </div>
+
+      <!-- Generated Overview Infographic -->
+      <figure class="overflow-hidden rounded-xl border border-[var(--border,#334155)] bg-[var(--background,#020617)] p-2">
+        <img
+          src="./jwt_signing_algorithms_infographic_v3_1797370287748.jpg"
+          alt="HS256（共通鍵）とRS256/ES256（非対称鍵）の比較、およびAlgorithm Confusion Attackの概要図"
+          class="w-full h-auto rounded-lg block"
+        />
+        <figcaption class="mt-2 px-2 pb-1 text-xs text-[var(--muted-foreground,#94a3b8)] text-center">
+          概要図：共通鍵（HS256）と公開鍵（RS256/ES256）の鍵構造の違い、および公開鍵を共通鍵として悪用する Algorithm Confusion 攻撃
+        </figcaption>
+      </figure>
+
+      <!-- 名前の覚え方（3秒解読ルール） -->
+      <div class="rounded-xl border border-[var(--primary,#6366f1)]/40 bg-[var(--background,#020617)] p-4">
+        <div class="text-xs font-bold text-[var(--primary,#818cf8)] mb-2.5">💡 もう迷わない！名前の「1文字目＋S256」の覚え方</div>
+        <p class="text-xs text-[var(--muted-foreground,#94a3b8)] mb-3">
+          後ろの <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">S256 / S384 / S512</code> はすべて <strong>SHA-256 / 384 / 512（鍵なしのハッシュ関数）</strong> のこと。<strong>PKCE で出てくる <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">S256</code> は「鍵なし・素の SHA-256 ハッシュ」そのもの</strong>で、その前に1文字（<code class="font-mono text-[var(--code-foreground,#c7d2fe)]">H / R / P / E</code>）が付くと「鍵を使った JWT 署名」になります！
+        </p>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          <div class="rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3">
+            <div class="font-mono font-bold text-[var(--warning,#fbbf24)]">HS256（H = HMAC）</div>
+            <div class="mt-1 text-[var(--muted-foreground,#94a3b8)]">覚え方：<strong>H＝半分こ（Hanbun）</strong>。1つの秘密鍵を2人で半分こする<strong>共通鍵</strong>。</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3">
+            <div class="font-mono font-bold text-[var(--primary,#818cf8)]">RS256（R = RSA）</div>
+            <div class="mt-1 text-[var(--muted-foreground,#94a3b8)]">覚え方：<strong>R＝RSA（王道の公開鍵）</strong>。素因数分解ベース。互換性最強だが鍵が長い。</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3">
+            <div class="font-mono font-bold text-[var(--primary,#818cf8)]">PS256（P = RSA-PSS）</div>
+            <div class="mt-1 text-[var(--muted-foreground,#94a3b8)]">覚え方：<strong>P＝Pro版RSA</strong>。RS256のパディングを強化した改良版（FAPI推奨）。</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3">
+            <div class="font-mono font-bold text-[var(--success,#34d399)]">ES256（E = ECDSA）</div>
+            <div class="mt-1 text-[var(--muted-foreground,#94a3b8)]">覚え方：<strong>E＝Elliptic（楕円曲線）</strong>。RSAより鍵も署名も圧倒的に短くて高速。</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3">
+            <div class="font-mono font-bold text-[var(--success,#34d399)]">EdDSA（Ed25519等）</div>
+            <div class="mt-1 text-[var(--muted-foreground,#94a3b8)]">覚え方：<strong>Ed＝次世代楕円曲線</strong>。ES256の弱点（乱数生成ミス）を解消した最速・高安全方式。</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3">
+            <div class="font-mono font-bold text-[var(--error,#f87171)]">ML-DSA（次世代PQC）</div>
+            <div class="mt-1 text-[var(--muted-foreground,#94a3b8)]">覚え方：<strong>ML＝Module-Lattice（格子暗号）</strong>。量子・AI時代に備えるNIST新標準署名。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- メリット・デメリット比較表 -->
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[640px] border-collapse text-left text-xs">
+          <thead>
+            <tr class="border-b border-[var(--border,#1e293b)] text-[var(--muted-foreground,#94a3b8)]">
+              <th class="py-2.5 pr-3 font-semibold">方式</th>
+              <th class="py-2.5 px-3 font-semibold">鍵の種類</th>
+              <th class="py-2.5 px-3 font-semibold">署名サイズ目安</th>
+              <th class="py-2.5 px-3 font-semibold">メリット</th>
+              <th class="py-2.5 pl-3 font-semibold">デメリット・注意点</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border,#1e293b)]">
+            <tr>
+              <td class="py-3 pr-3 font-mono font-bold text-[var(--warning,#fbbf24)]">HS256</td>
+              <td class="py-3 px-3">共通鍵（対称）</td>
+              <td class="py-3 px-3 font-mono">32 B</td>
+              <td class="py-3 px-3 text-[var(--muted-foreground,#94a3b8)]">処理が極めて高速。単一サーバー完結なら実装がシンプル。</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#94a3b8)]">検証する全サービスに秘密鍵を配る必要があり、マイクロサービスや外部公開に不向き。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-mono font-bold text-[var(--primary,#818cf8)]">RS256</td>
+              <td class="py-3 px-3">非対称（RSA）</td>
+              <td class="py-3 px-3 font-mono">256 B (2048bit)</td>
+              <td class="py-3 px-3 text-[var(--muted-foreground,#94a3b8)]">あらゆるライブラリ・IdPが対応する圧倒的な互換性。JWKSで安全に検証可能。</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#94a3b8)]">署名・鍵サイズがやや大きく、署名生成がES256より遅い。将来PQC移行対象。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-mono font-bold text-[var(--primary,#818cf8)]">PS256</td>
+              <td class="py-3 px-3">非対称（RSA-PSS）</td>
+              <td class="py-3 px-3 font-mono">256 B</td>
+              <td class="py-3 px-3 text-[var(--muted-foreground,#94a3b8)]">RS256より数学的安全性証明が強固（金融FAPIで推奨）。</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#94a3b8)]">古いライブラリで未対応の場合がある。計算コスト・PQC移行対象はRS256と同様。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-mono font-bold text-[var(--success,#34d399)]">ES256</td>
+              <td class="py-3 px-3">非対称（楕円曲線）</td>
+              <td class="py-3 px-3 font-mono">64 B</td>
+              <td class="py-3 px-3 text-[var(--muted-foreground,#94a3b8)]">RSAと同等の強度を1/4の署名サイズで実現。高速でモダンな標準。</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#94a3b8)]">署名時の乱数生成に欠陥があると秘密鍵が漏洩する性質がある（実装品質に依存）。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-mono font-bold text-[var(--success,#34d399)]">EdDSA</td>
+              <td class="py-3 px-3">非対称（Ed25519）</td>
+              <td class="py-3 px-3 font-mono">64 B</td>
+              <td class="py-3 px-3 text-[var(--muted-foreground,#94a3b8)]">決定的署名のため乱数ミスが起きず、最速かつ極めて安全。</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#94a3b8)]">一部の古いエンタープライズ製品やレガシーIdPでは未サポートの場合がある。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-mono font-bold text-[var(--error,#f87171)]">ML-DSA<br/><span class="font-normal text-[var(--muted-foreground,#94a3b8)]">(PQC)</span></td>
+              <td class="py-3 px-3">非対称（格子暗号）</td>
+              <td class="py-3 px-3 font-mono text-[var(--warning,#fbbf24)]">約 2,420 B〜</td>
+              <td class="py-3 px-3 text-[var(--muted-foreground,#94a3b8)]">量子計算機・AI暗号解析に耐性を持つNIST標準の次世代署名。</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#94a3b8)]"><strong>署名が約40倍（数KB）に肥大化</strong>するため、Cookie（4KB上限）やHTTPヘッダー設計の見直しが必要。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4. インタラクティブ・シーケンス図（Algorithm Confusion 攻撃と対策） -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[var(--border,#1e293b)] pb-4">
+        <div>
+          <h2 class="text-base font-bold">4. シーケンス図で見る Algorithm Confusion Attack と対策</h2>
+          <p class="mt-0.5 text-xs text-[var(--muted-foreground,#94a3b8)]">
+            「正常なRS256」「攻撃成立」「安全な対策」の3パターンを切り替えて比較できます
+          </p>
+        </div>
+        <div id="seq-tabs" class="flex flex-wrap gap-1.5">
+          <button type="button" data-seq="normal" class="seq-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ① 正常な RS256
+          </button>
+          <button type="button" data-seq="attack" class="seq-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ② 攻撃成立（RS256→HS256）
+          </button>
+          <button type="button" data-seq="defense" class="seq-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ③ 安全な対策（alg固定）
+          </button>
+        </div>
+      </div>
+
+      <div id="seq-desc" class="mt-4 rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3.5 text-xs leading-relaxed"></div>
+      <div class="mt-3 rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3 sm:p-4">
+        <div id="seq-svg" class="w-full overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <!-- 5. モダンのベストプラクティス -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6 space-y-4">
+      <h2 class="text-base font-bold">5. モダンのベストプラクティス</h2>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--error,#f87171)]">① 検証側で `algorithms` を必ずホワイトリスト固定</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            JWTヘッダーの <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">alg</code> は未検証の入力です。ライブラリ呼び出し時に必ず <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">{ algorithms: ["ES256"] }</code> のように期待する非対称アルゴリズムのみを固定指定します。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--success,#34d399)]">② 非対称署名（ES256 / EdDSA / PS256）＋ JWKS</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            OIDCやマイクロサービスでは秘密鍵の共有を避けるため非対称署名を選びます。新規構築なら軽量・高速な <strong>ES256 / EdDSA</strong>（幅広い互換性が必要なら <strong>RS256 / PS256</strong>）＋ <strong>JWKS による無停止鍵ローテーション</strong>が定石です。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--primary,#818cf8)]">③ HS256 は「単一サーバー内部完結」に限定する</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            共通鍵署名（HS256）は、同じサーバー自身が発行・検証するセッション用途などに限定し、複数サービス間や外部連携には使わないのが安全です。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--warning,#fbbf24)]">④ 暗号アジリティ（Crypto Agility）を前提に設計する</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            公開鍵やアルゴリズムをアプリにハードコードせず、<strong>OIDC Discovery / JWKS</strong> 経由で追従できる構造にしておくことで、将来の PQC（ML-DSA等）への移行コストを劇的に下げられます。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 2026年12月最新動向：Anthropic / OpenAI 共同報告と PQC 移行前倒しの影響 -->
+    <section class="rounded-2xl border border-[var(--warning,#fbbf24)]/40 bg-[var(--card,#0f172a)] p-5 sm:p-6 space-y-5">
+      <div>
+        <div class="inline-flex items-center gap-2 rounded-full border border-[var(--warning,#fbbf24)]/40 bg-[var(--background,#020617)] px-3 py-1 text-xs font-bold text-[var(--warning,#fbbf24)]">
+          2026年12月 最新セキュリティ動向
+        </div>
+        <h2 class="mt-2.5 text-base sm:text-lg font-bold">
+          6. Anthropic &amp; OpenAI の暗号研究報告と、耐量子計算機暗号（PQC）移行前倒しの影響
+        </h2>
+      </div>
+
+      <!-- 何が起きたか -->
+      <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4 space-y-2 text-xs leading-relaxed">
+        <div class="font-bold text-sm text-[var(--foreground,#f1f5f9)]">何が起きたのか？（2026年12月5日 共同声明の要点）</div>
+        <ul class="list-disc pl-5 space-y-1.5 text-[var(--muted-foreground,#94a3b8)]">
+          <li>
+            <strong>Anthropic と OpenAI が異例の共同声明を発表</strong>：未公開のフロンティアAIモデルのテスト過程で、現行の公開鍵暗号（RSAや一部楕円曲線暗号）の数学的基盤に以前から存在していた弱点を、両社が独立して発見・報告した。
+          </li>
+          <li>
+            <strong>冷静な前提（今すぐ破られたわけではない）</strong>：両社および米政府機関（NSA / CISA / ONCD）は「直ちに一般の暗号通信が破られる状況ではない」「NIST標準の耐量子暗号（PQC：ML-KEM / ML-DSA 等の格子暗号）自体は影響を受けていない」と明言している。
+          </li>
+          <li>
+            <strong>PQC 移行ロードマップの大幅前倒し</strong>：これまで「量子コンピュータ実用化（2030年代）まで時間がある」と見られていたが、<strong>AIによる高度な数学的暗号解析の加速</strong>により古典的公開鍵暗号の寿命が想定より早く縮まったと判断。両社は自社システムの PQC 移行を <strong>2027年前半</strong> へ大幅に前倒しし、クラウド各社も追随している。
+          </li>
+        </ul>
+      </div>
+
+      <!-- OAuth / OIDC / 実務設計への4つの具体的な影響 -->
+      <div>
+        <h3 class="text-xs font-bold text-[var(--primary,#818cf8)] mb-3">OAuth / OIDC / JWT 設計者にとっての4つの具体的な影響</h3>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+          <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+            <div class="font-bold text-[var(--error,#f87171)]">影響①：TLS（暗号化通信）の PQC 化が最優先</div>
+            <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+              「今盗聴して保存しておき、数年後に解読する（<strong>Harvest Now, Decrypt Later</strong>）」脅威があるため、通信路の鍵交換（<strong>ML-KEM ハイブリッドTLS</strong>）への移行が最優先で進みます。クラウド・CDN（Cloudflare / AWS / GCP等）のTLS設定を最新に保つことが重要になります。
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+            <div class="font-bold text-[var(--warning,#fbbf24)]">影響②：JWT署名（RS256/ES256）は「切替できる設計」が鍵</div>
+            <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+              JWT署名は「過去の復号」ではなく「リアルタイムの偽造」が問題なので、今すぐRS256/ES256が危険になるわけではありません。ただし2027年以降に IdP が PQC 署名（<strong>ML-DSA</strong> 等）へ対応した際、すぐ乗り換えられる <strong>JWKS ＋ アルゴリズム柔軟性</strong> が必須になります。
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+            <div class="font-bold text-[var(--primary,#818cf8)]">影響③：PQC 署名で JWT が巨大化 → BFF / Opaque の価値上昇</div>
+            <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+              <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">ES256</code> の署名は <strong>64バイト</strong> ですが、PQC 署名（<code class="font-mono text-[var(--code-foreground,#c7d2fe)]">ML-DSA-44</code> 等）は <strong>約 2.4KB〜数KB</strong> と数十倍になります。JWT を直接 Cookie（4KB制限）に詰め込む設計は破綻しやすくなるため、<strong>ブラウザには小さなセッションIDだけ渡す BFF パターン</strong>や <strong>Opaque Token（Phantom Token）</strong> の優位性がさらに高まります。
+            </p>
+          </div>
+
+          <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+            <div class="font-bold text-[var(--success,#34d399)]">影響④：今すぐエンジニアが着手すべき3つの備え</div>
+            <ul class="mt-1.5 list-disc pl-4 space-y-1 text-[var(--muted-foreground,#94a3b8)]">
+              <li>自社システムで使っている暗号・証明書・JWT方式の<strong>棚卸し（Inventory）</strong></li>
+              <li>鍵やアルゴリズムをハードコードしない<strong>暗号アジリティ設計</strong></li>
+              <li>JWTをCookieやURLに直接詰め込まない（<strong>BFF / 短命セッション設計</strong>）</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const SEQUENCES = {
+      normal: {
+        title: "① 正常な RS256（非対称署名）の検証フロー",
+        badge: "安全：秘密鍵と公開鍵の役割分離",
+        status: "success",
+        detail: "認可サーバーだけが持つ秘密鍵で署名し、APIサーバーはJWKSから取得した公開鍵で検証する。公開鍵が第三者に知られても署名は偽造できない。",
+        actors: ["認可サーバー", "クライアント", "APIサーバー", "JWKS (公開鍵)"],
+        steps: [
+          { from: 0, to: 0, label: "1. 秘密鍵で JWT に RS256 署名（alg: RS256）", tone: "safe" },
+          { from: 0, to: 1, label: "2. Access Token (JWT) を発行", tone: "neutral" },
+          { from: 1, to: 2, label: "3. Authorization: Bearer <JWT> でAPI呼出", tone: "neutral" },
+          { from: 2, to: 3, label: "4. 公開鍵を取得（キャッシュ利用）", tone: "neutral" },
+          { from: 2, to: 2, label: "5. 公開鍵で RS256 署名を検証 → 正当なトークン！", tone: "safe" }
+        ]
+      },
+      attack: {
+        title: "② 攻撃成立：Algorithm Confusion Attack（RS256 → HS256）",
+        badge: "危険：公開鍵が偽造用の共通鍵に化ける！",
+        status: "error",
+        detail: "APIサーバーが「JWTヘッダーの alg をそのまま検証ライブラリに渡す」バグを持っていると、攻撃者は誰でも手に入る公開鍵を HS256 の共通鍵として悪用し、管理者JWTを自由に偽造できる。",
+        actors: ["攻撃者", "JWKS (公開鍵)", "脆弱なAPIサーバー"],
+        steps: [
+          { from: 0, to: 1, label: "1. 誰でも見られる /.well-known/jwks.json から公開鍵を取得", tone: "warning" },
+          { from: 0, to: 0, label: "2. ヘッダーを alg: HS256、ペイロードを role: admin に改ざん", tone: "danger" },
+          { from: 0, to: 0, label: "3. 取得した「公開鍵文字列」を HS256 の共通鍵にして署名！", tone: "danger" },
+          { from: 0, to: 2, label: "4. 偽造した管理者 JWT を送信", tone: "danger" },
+          { from: 2, to: 2, label: "5. ❌ header.alg(HS256) を信じ、手元の公開鍵でHMAC検証 → 一致!", tone: "danger" },
+          { from: 2, to: 0, label: "6. ❌ 管理者権限で不正アクセス成功！", tone: "danger", dashed: true }
+        ]
+      },
+      defense: {
+        title: "③ 安全な対策：検証側で許可アルゴリズムをホワイトリスト固定",
+        badge: "安全：偽造トークンを即座に拒否",
+        status: "success",
+        detail: "APIサーバー側で jwt.verify(token, publicKey, { algorithms: ['RS256'] }) のように期待するアルゴリズムを明示固定すれば、ヘッダーを HS256 や none に書き換えられても即座に弾ける。",
+        actors: ["攻撃者", "安全なAPIサーバー"],
+        steps: [
+          { from: 0, to: 1, label: "1. alg: HS256（公開鍵で署名）や alg: none の偽造JWTを送信", tone: "danger" },
+          { from: 1, to: 1, label: "2. 検証設定 algorithms: ['RS256'] とヘッダーの alg を照合", tone: "safe" },
+          { from: 1, to: 1, label: "3. 🛡 許可外アルゴリズム（HS256）を検知し、検証前に即ブロック！", tone: "safe" },
+          { from: 1, to: 0, label: "4. 401 Unauthorized（安全に拒否）", tone: "safe", dashed: true }
+        ]
+      }
+    };
+
+    const STATUS_COLORS = {
+      error: "text-[var(--error,#f87171)]",
+      warning: "text-[var(--warning,#fbbf24)]",
+      success: "text-[var(--success,#34d399)]"
+    };
+
+    const TONE_HEX = {
+      danger: "#f87171",
+      warning: "#fbbf24",
+      safe: "#34d399",
+      neutral: "#94a3b8"
+    };
+
+    let currentSeq = "attack";
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function buildSequenceSvg(actors, steps) {
+      const colWidth = actors.length <= 2 ? 270 : actors.length === 3 ? 215 : 175;
+      const padX = 24;
+      const width = Math.max(580, actors.length * colWidth + padX * 2);
+      const headerY = 14;
+      const headerH = 34;
+      const startY = 82;
+      const rowH = 52;
+      const height = startY + steps.length * rowH + 20;
+
+      const xs = actors.map((_, i) => padX + colWidth * i + colWidth / 2);
+
+      const actorsSvg = actors
+        .map((name, i) => {
+          const cx = xs[i];
+          const boxW = Math.min(164, colWidth - 18);
+          return `
+            <line x1="${cx}" y1="${headerY + headerH}" x2="${cx}" y2="${height - 14}" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5" />
+            <rect x="${cx - boxW / 2}" y="${headerY}" width="${boxW}" height="${headerH}" rx="8" fill="#1e293b" stroke="#475569" stroke-width="1.2" />
+            <text x="${cx}" y="${headerY + 21}" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="700">${escapeHtml(name)}</text>
+          `;
+        })
+        .join("");
+
+      const stepsSvg = steps
+        .map((step, idx) => {
+          const y = startY + idx * rowH;
+          const color = TONE_HEX[step.tone] || TONE_HEX.neutral;
+          const x1 = xs[step.from];
+          const x2 = xs[step.to];
+          const dash = step.dashed ? 'stroke-dasharray="5,4"' : "";
+
+          if (step.from === step.to) {
+            const boxW = Math.min(width - 36, Math.max(260, step.label.length * 10.6 + 28));
+            const boxX = Math.max(12, Math.min(width - boxW - 12, x1 - boxW / 2));
+            return `
+              <rect x="${boxX}" y="${y - 16}" width="${boxW}" height="30" rx="7" fill="#0f172a" stroke="${color}" stroke-width="1.4" />
+              <text x="${boxX + boxW / 2}" y="${y + 3}" text-anchor="middle" fill="${color}" font-size="12" font-weight="600">${escapeHtml(step.label)}</text>
+            `;
+          }
+
+          const dir = x2 > x1 ? 1 : -1;
+          const endX = x2 - dir * 8;
+          const midX = (x1 + x2) / 2;
+          const arrowPts = `${x2},${y} ${endX},${y - 5} ${endX},${y + 5}`;
+          const labelW = Math.min(width - 24, step.label.length * 10.2 + 24);
+          const labelX = Math.max(10, Math.min(width - labelW - 10, midX - labelW / 2));
+
+          return `
+            <line x1="${x1}" y1="${y}" x2="${endX}" y2="${y}" stroke="${color}" stroke-width="2" ${dash} />
+            <polygon points="${arrowPts}" fill="${color}" />
+            <rect x="${labelX}" y="${y - 26}" width="${labelW}" height="21" rx="5" fill="#020617" fill-opacity="0.92" />
+            <text x="${labelX + labelW / 2}" y="${y - 11}" text-anchor="middle" fill="${color}" font-size="12" font-weight="600">${escapeHtml(step.label)}</text>
+          `;
+        })
+        .join("");
+
+      return `
+        <svg viewBox="0 0 ${width} ${height}" class="w-full min-w-[560px] h-auto block" role="img" aria-label="JWT署名検証および攻撃のシーケンス図">
+          ${actorsSvg}
+          ${stepsSvg}
+        </svg>
+      `;
+    }
+
+    function renderSeq() {
+      const s = SEQUENCES[currentSeq];
+      document.querySelectorAll(".seq-btn").forEach((btn) => {
+        const active = btn.dataset.seq === currentSeq;
+        btn.classList.toggle("bg-[var(--primary,#6366f1)]", active);
+        btn.classList.toggle("text-[var(--primary-foreground,#ffffff)]", active);
+        btn.classList.toggle("bg-[var(--background,#020617)]", !active);
+        btn.classList.toggle("text-[var(--foreground,#f1f5f9)]", !active);
+      });
+
+      document.getElementById("seq-desc").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-bold text-sm">${s.title}</div>
+          <span class="font-bold ${STATUS_COLORS[s.status]}">${s.badge}</span>
+        </div>
+        <p class="mt-1.5 text-[var(--muted-foreground,#94a3b8)]">${s.detail}</p>
+      `;
+
+      document.getElementById("seq-svg").innerHTML = buildSequenceSvg(s.actors, s.steps);
+    }
+
+    document.getElementById("seq-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".seq-btn");
+      if (btn) {
+        currentSeq = btn.dataset.seq;
+        renderSeq();
+      }
+    });
+
+    renderSeq();
+  </script>
+</body>
+</html>

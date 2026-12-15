@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>パブリッククライアントで Refresh Token を扱うときの設計観点ガイド</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background-color: var(--background, #0b0e14);
+      color: var(--foreground, #f3f4f6);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background,#0b0e14)] text-[var(--foreground,#f3f4f6)] antialiased m-0 p-0">
+  <div class="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8 space-y-6">
+
+    <!-- Header -->
+    <header class="rounded-2xl border border-[var(--border,#232c3d)] bg-[var(--card,#121721)] p-5 sm:p-6">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#f7931e]">
+        <span class="rounded-full border border-[#f7931e]/40 px-2.5 py-0.5">OAuth 2.0 / RFC 9700</span>
+        <span class="rounded-full border border-[var(--border,#334155)] px-2.5 py-0.5 text-[var(--muted-foreground,#9ca3af)]">キャッチアップ資料</span>
+      </div>
+      <h1 class="mt-3 text-xl sm:text-2xl font-bold tracking-tight">
+        パブリッククライアントで Refresh Token を扱うときの設計観点
+      </h1>
+      <p class="mt-2 text-sm leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+        秘密鍵（<code class="rounded bg-[var(--background,#0b0e14)] px-1.5 py-0.5 font-mono text-[#f7a63e]">client_secret</code>）を安全に保持できない SPA やモバイルアプリで、
+        長命な Refresh Token を盗難リスクからどう守るのか？ <strong>Rotation・再利用検知・寿命設計・保管先</strong>の4本柱を整理します。
+      </p>
+    </header>
+
+    <!-- 1. 課題概要 -->
+    <section class="rounded-2xl border border-[var(--border,#232c3d)] bg-[var(--card,#121721)] p-5 sm:p-6 space-y-3">
+      <h2 class="text-base font-bold">1. 課題概要：なぜパブリッククライアントの Refresh Token は危険なのか？</h2>
+      <p class="text-xs sm:text-sm leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+        Confidential Client（サーバー側アプリ）であれば、トークン更新時に <code class="font-mono text-[#f7a63e]">client_secret</code> や <code class="font-mono text-[#f7a63e]">private_key_jwt</code> で「正規のサーバーであること」を証明できます。
+        しかし <strong>Public Client（SPA / モバイルアプリ）</strong> は秘密鍵を持てないため、<strong>Refresh Token 文字列を1度盗まれただけで、攻撃者が別端末から延々と新しい Access Token を発行し続けられる</strong> という致命的なリスクを抱えます。
+      </p>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs pt-1">
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#f87171]">リスク①：合鍵の長期悪用</div>
+          <p class="mt-1 text-[var(--muted-foreground,#9ca3af)]">Access Token は数分で切れるが、Refresh Token は数日〜数週間有効なため被害が長期化する。</p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#fbbf24]">リスク②：クライアント認証不能</div>
+          <p class="mt-1 text-[var(--muted-foreground,#9ca3af)]">SPAやモバイルのコードは解析可能なため、埋め込んだシークレットによる防御が成立しない。</p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#34d399]">解決の方向性（RFC 9700）</div>
+          <p class="mt-1 text-[var(--muted-foreground,#9ca3af)]"><strong>「使い捨てローテーション＋再利用検知」</strong> または <strong>「送信元束縛（DPoP）」</strong>（あるいは BFF 化）を必須にする。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 前提の用語 -->
+    <section class="rounded-2xl border border-[var(--border,#232c3d)] bg-[var(--card,#121721)] p-5 sm:p-6">
+      <h2 class="text-base font-bold">2. 前提の用語</h2>
+      <div class="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#f7931e]">Refresh Token Rotation（ローテーション）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            リフレッシュのたびに<strong>新しい Refresh Token（RT2）を発行し、使った古いもの（RT1）を即座に無効化</strong>する「使い捨て」方式。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#f87171]">Reuse Detection（再利用検知）＆ Token Family</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            同じログインから派生した一連のトークン群を <strong>Token Family</strong> と呼ぶ。使用済みの古い RT が再送されたら盗難とみなし、<strong>ファミリー全体を即時失効</strong>する。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#38bdf8]">絶対期限（Absolute）vs 無操作期限（Inactivity）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            ローテーションを繰り返しても「初回ログインから最大30日で必ず再ログイン（絶対期限）」かつ「7日間使わなければ失効（無操作期限）」の2重制限をかける。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5">
+          <div class="font-bold text-[#34d399]">Sender-Constrained（DPoP / mTLS）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            クライアントの秘密鍵とトークンを紐づけ、リクエストごとに署名を検証する方式。トークン文字列だけ盗まれても他端末で使えない。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 概要図（インフォグラフィック）＆ 4つの設計柱 -->
+    <section class="rounded-2xl border border-[var(--border,#232c3d)] bg-[var(--card,#121721)] p-5 sm:p-6 space-y-5">
+      <div>
+        <h2 class="text-base font-bold">3. 仕組みの全体像：Rotation ＆ Reuse Detection</h2>
+        <p class="mt-1 text-xs text-[var(--muted-foreground,#9ca3af)]">
+          なぜ「使い捨て（Rotation）」と「ファミリー全失効（Reuse Detection）」をセットにするのかを図で確認しましょう。
+        </p>
+      </div>
+
+      <figure class="overflow-hidden rounded-xl border border-[var(--border,#334155)] bg-[var(--background,#0b0e14)] p-2">
+        <img
+          src="./oauth_refresh_token_rotation_reuse_detection_1797376321982.jpg"
+          alt="OAuth 2.0 Refresh Token Rotation と Reuse Detection（トークンファミリー全失効）の概要図"
+          class="w-full h-auto rounded-lg block"
+        />
+        <figcaption class="mt-2 px-2 pb-1 text-xs text-[var(--muted-foreground,#9ca3af)] text-center">
+          概要図：正常なローテーション（RT1 → RT2 → RT3）と、盗難後の再利用検知によるトークンファミリー一斉失効
+        </figcaption>
+      </figure>
+
+      <!-- 4つの設計観点 -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-4">
+          <div class="font-bold text-[#f7931e]">観点①：使い捨てローテーション＋再利用検知</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            攻撃者が先に RT1 を使って RT2 を手に入れても、遅れて正規ユーザーが RT1 を送った瞬間に「再利用」が検知され、攻撃者の持つ RT2 / AT2 ごと全失効して被害を遮断できる。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-4">
+          <div class="font-bold text-[#38bdf8]">観点②：絶対有効期限 ＆ 無操作タイムアウト</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            ローテーションのたびに期限が無限に延びる「スライディング期限」だけだと、盗まれた場合に半永久的に使われてしまう。必ず「最大〇日で強制再ログイン」の上限を設ける。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-4">
+          <div class="font-bold text-[#34d399]">観点③：OS・環境ごとの安全な保管先</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            iOS は <strong>Keychain</strong>、Android は <strong>EncryptedSharedPreferences / Keystore</strong> に保存。SPA はそもそもブラウザに置かず <strong>BFF + HttpOnly Cookie</strong> へ逃がすのが最善。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-4">
+          <div class="font-bold text-[#fbbf24]">観点④：同時リクエスト競合（Race Condition）への配慮</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#9ca3af)]">
+            モバイルや複数タブで同時に2つのAPIが401を受けて同じRT1でリフレッシュすると、誤って再利用検知が発動して強制ログアウトになる。クライアント側で更新処理を直列化（ロック）する実装が重要。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. インタラクティブ・シーケンス図 -->
+    <section class="rounded-2xl border border-[var(--border,#232c3d)] bg-[var(--card,#121721)] p-5 sm:p-6">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[var(--border,#232c3d)] pb-4">
+        <div>
+          <h2 class="text-base font-bold">4. シーケンス図で比べる「正常」「盗難検知」「未対策の悲劇」</h2>
+          <p class="mt-0.5 text-xs text-[var(--muted-foreground,#9ca3af)]">
+            3つのシナリオを切り替えて、再利用検知がどう攻撃者を締め出すか確認しましょう
+          </p>
+        </div>
+        <div id="rt-tabs" class="flex flex-wrap gap-1.5">
+          <button type="button" data-rt="normal" class="rt-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ① 正常なローテーション
+          </button>
+          <button type="button" data-rt="reuse" class="rt-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ② 盗難＆再利用検知
+          </button>
+          <button type="button" data-rt="vulnerable" class="rt-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ③ 未対策（ローテーションなし）
+          </button>
+        </div>
+      </div>
+
+      <div id="rt-desc" class="mt-4 rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3.5 text-xs leading-relaxed"></div>
+      <div class="mt-3 rounded-xl border border-[var(--border,#232c3d)] bg-[var(--background,#0b0e14)] p-3 sm:p-4">
+        <div id="rt-svg" class="w-full overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <!-- 5. クライアント種別ごとの推奨設計比較 -->
+    <section class="rounded-2xl border border-[var(--border,#232c3d)] bg-[var(--card,#121721)] p-5 sm:p-6">
+      <h2 class="text-base font-bold">5. 実行環境別：Refresh Token のモダンベストプラクティス</h2>
+      <div class="mt-4 overflow-x-auto">
+        <table class="w-full min-w-[600px] border-collapse text-left text-xs">
+          <thead>
+            <tr class="border-b border-[var(--border,#232c3d)] text-[var(--muted-foreground,#9ca3af)]">
+              <th class="py-2 pr-3 font-semibold">クライアント種別</th>
+              <th class="py-2 px-3 font-semibold">推奨する保管場所</th>
+              <th class="py-2 px-3 font-semibold">必須の防御策</th>
+              <th class="py-2 pl-3 font-semibold">実務ポイント</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border,#232c3d)]">
+            <tr>
+              <td class="py-3 pr-3 font-bold text-[#f7931e]">SPA（BFFあり：最推奨）</td>
+              <td class="py-3 px-3">BFF サーバー側ストア（Redis/DB）</td>
+              <td class="py-3 px-3">HttpOnly Cookie + SameSite + CSRF対策</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#9ca3af)]">ブラウザに Refresh Token 自体を渡さないため、そもそも Public Client 問題を解消できる。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-bold">SPA（純粋SPA：BFFなし）</td>
+              <td class="py-3 px-3">インメモリ（または厳格管理のWorker）</td>
+              <td class="py-3 px-3">Rotation + 再利用検知 + 絶対期限（＋可能ならDPoP）</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#9ca3af)]"><code class="font-mono text-[#f7a63e]">localStorage</code> 保存は極力避け、有効期限を短めに設定する。</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-3 font-bold text-[#34d399]">iOS / Android ネイティブ</td>
+              <td class="py-3 px-3">iOS Keychain / Android Keystore</td>
+              <td class="py-3 px-3">Rotation + 再利用検知 + PKCE + 生体認証ロック</td>
+              <td class="py-3 pl-3 text-[var(--muted-foreground,#9ca3af)]">平文の UserDefaults / SharedPreferences に保存しない。並列リフレッシュのロック制御を入れる。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const RT_FLOWS = {
+      normal: {
+        title: "① 正常な Refresh Token Rotation（使い捨て更新）",
+        badge: "安全：1回使うたびに古いトークンを破棄",
+        status: "success",
+        detail: "リフレッシュのたびに新しい RT2 が発行され、RT1 は使用済みとして無効化される。万一古いRT1が後から漏れても使えない。",
+        actors: ["正規クライアント", "認可サーバー (IdP)"],
+        steps: [
+          { from: 0, to: 1, label: "1. POST /token (grant_type=refresh_token, refresh_token=RT1)", tone: "neutral" },
+          { from: 1, to: 1, label: "2. RT1 を「使用済み」として無効化 → 新規 AT2 + RT2 を生成", tone: "safe" },
+          { from: 1, to: 0, label: "3. 200 OK (AT2 + RT2 を返却)", tone: "safe", dashed: true },
+          { from: 0, to: 0, label: "4. クライアントは RT1 を破棄し、RT2 を安全領域へ保存", tone: "safe" }
+        ]
+      },
+      reuse: {
+        title: "② 盗難発生 → 再利用検知（Token Family 全失効）",
+        badge: "防御成功：攻撃者のトークンごと全遮断！",
+        status: "warning",
+        detail: "攻撃者が RT1 を盗んで先に RT2 を発行しても、正規ユーザーが RT1 を送った瞬間に「使用済みトークンの再利用」を検知し、攻撃者の手元にある RT2 / AT2 ごとファミリー全体を強制失効する。",
+        actors: ["正規クライアント", "攻撃者", "認可サーバー (IdP)"],
+        steps: [
+          { from: 1, to: 2, label: "1. 攻撃者が盗んだ RT1 で先に POST /token", tone: "danger" },
+          { from: 2, to: 1, label: "2. RT1 無効化 → 攻撃者へ AT2 + RT2 が渡ってしまう", tone: "danger", dashed: true },
+          { from: 0, to: 2, label: "3. 後から正規クライアントが RT1 で POST /token", tone: "neutral" },
+          { from: 2, to: 2, label: "4. 🚨 使用済み RT1 の再利用を検知！（侵害発生！）", tone: "warning" },
+          { from: 2, to: 2, label: "5. 🛡 ファミリー全体（RT1 / RT2 / AT2）をすべて即時失効！", tone: "safe" },
+          { from: 2, to: 0, label: "6. 400 invalid_grant（正規ユーザーは再ログインで安全復旧）", tone: "safe", dashed: true }
+        ]
+      },
+      vulnerable: {
+        title: "③ 未対策（ローテーションなし＝同じRTを何度でも使える）",
+        badge: "危険：誰にも気づかれず永続乗っ取り",
+        status: "error",
+        detail: "同じ RT1 を何度でも使える設計だと、攻撃者が RT1 を盗んで裏で無限に新しいアクセストークンを発行し続けても、正規ユーザーにも認可サーバーにも一切検知されない。",
+        actors: ["正規クライアント", "攻撃者", "認可サーバー (IdP)"],
+        steps: [
+          { from: 1, to: 2, label: "1. 攻撃者が盗んだ RT1 で POST /token → AT発行", tone: "danger" },
+          { from: 0, to: 2, label: "2. 正規クライアントも RT1 で POST /token → AT発行", tone: "neutral" },
+          { from: 1, to: 2, label: "3. 攻撃者が1週間後も RT1 で POST /token → また成功！", tone: "danger" },
+          { from: 2, to: 2, label: "4. ❌ 誰も侵害に気づけず、アカウントが長期乗っ取りされる", tone: "danger" }
+        ]
+      }
+    };
+
+    const STATUS_COLORS = {
+      error: "text-[#f87171]",
+      warning: "text-[#fbbf24]",
+      success: "text-[#34d399]"
+    };
+
+    const TONE_HEX = {
+      danger: "#f87171",
+      warning: "#fbbf24",
+      safe: "#34d399",
+      neutral: "#9ca3af"
+    };
+
+    let currentRt = "reuse";
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function buildSequenceSvg(actors, steps) {
+      const colWidth = actors.length <= 2 ? 280 : 210;
+      const padX = 24;
+      const width = Math.max(580, actors.length * colWidth + padX * 2);
+      const headerY = 14;
+      const headerH = 34;
+      const startY = 82;
+      const rowH = 52;
+      const height = startY + steps.length * rowH + 20;
+
+      const xs = actors.map((_, i) => padX + colWidth * i + colWidth / 2);
+
+      const actorsSvg = actors
+        .map((name, i) => {
+          const cx = xs[i];
+          const boxW = Math.min(168, colWidth - 18);
+          return `
+            <line x1="${cx}" y1="${headerY + headerH}" x2="${cx}" y2="${height - 14}" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5" />
+            <rect x="${cx - boxW / 2}" y="${headerY}" width="${boxW}" height="${headerH}" rx="8" fill="#181f2d" stroke="#f7931e" stroke-width="1.2" />
+            <text x="${cx}" y="${headerY + 21}" text-anchor="middle" fill="#f3f4f6" font-size="12" font-weight="700">${escapeHtml(name)}</text>
+          `;
+        })
+        .join("");
+
+      const stepsSvg = steps
+        .map((step, idx) => {
+          const y = startY + idx * rowH;
+          const color = TONE_HEX[step.tone] || TONE_HEX.neutral;
+          const x1 = xs[step.from];
+          const x2 = xs[step.to];
+          const dash = step.dashed ? 'stroke-dasharray="5,4"' : "";
+
+          if (step.from === step.to) {
+            const boxW = Math.min(width - 36, Math.max(260, step.label.length * 10.6 + 28));
+            const boxX = Math.max(12, Math.min(width - boxW - 12, x1 - boxW / 2));
+            return `
+              <rect x="${boxX}" y="${y - 16}" width="${boxW}" height="30" rx="7" fill="#121721" stroke="${color}" stroke-width="1.4" />
+              <text x="${boxX + boxW / 2}" y="${y + 3}" text-anchor="middle" fill="${color}" font-size="12" font-weight="600">${escapeHtml(step.label)}</text>
+            `;
+          }
+
+          const dir = x2 > x1 ? 1 : -1;
+          const endX = x2 - dir * 8;
+          const midX = (x1 + x2) / 2;
+          const arrowPts = `${x2},${y} ${endX},${y - 5} ${endX},${y + 5}`;
+          const labelW = Math.min(width - 24, step.label.length * 10.2 + 24);
+          const labelX = Math.max(10, Math.min(width - labelW - 10, midX - labelW / 2));
+
+          return `
+            <line x1="${x1}" y1="${y}" x2="${endX}" y2="${y}" stroke="${color}" stroke-width="2" ${dash} />
+            <polygon points="${arrowPts}" fill="${color}" />
+            <rect x="${labelX}" y="${y - 26}" width="${labelW}" height="21" rx="5" fill="#0b0e14" fill-opacity="0.92" />
+            <text x="${labelX + labelW / 2}" y="${y - 11}" text-anchor="middle" fill="${color}" font-size="12" font-weight="600">${escapeHtml(step.label)}</text>
+          `;
+        })
+        .join("");
+
+      return `
+        <svg viewBox="0 0 ${width} ${height}" class="w-full min-w-[560px] h-auto block" role="img" aria-label="Refresh Token Rotation シーケンス図">
+          ${actorsSvg}
+          ${stepsSvg}
+        </svg>
+      `;
+    }
+
+    function renderRt() {
+      const f = RT_FLOWS[currentRt];
+      document.querySelectorAll(".rt-btn").forEach((btn) => {
+        const active = btn.dataset.rt === currentRt;
+        btn.classList.toggle("bg-[#f7931e]", active);
+        btn.classList.toggle("text-white", active);
+        btn.classList.toggle("bg-[var(--background,#0b0e14)]", !active);
+        btn.classList.toggle("text-[var(--foreground,#f3f4f6)]", !active);
+      });
+
+      document.getElementById("rt-desc").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-bold text-sm">${f.title}</div>
+          <span class="font-bold ${STATUS_COLORS[f.status]}">${f.badge}</span>
+        </div>
+        <p class="mt-1.5 text-[var(--muted-foreground,#9ca3af)]">${f.detail}</p>
+      `;
+
+      document.getElementById("rt-svg").innerHTML = buildSequenceSvg(f.actors, f.steps);
+    }
+
+    document.getElementById("rt-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".rt-btn");
+      if (btn) {
+        currentRt = btn.dataset.rt;
+        renderRt();
+      }
+    });
+
+    renderRt();
+  </script>
+</body>
+</html>

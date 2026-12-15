@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { BUILTIN_COURSES } from "@/data/oauth-oidc-course";
+import { EMPTY_GUIDE_STATE, type GuideUserState } from "@/data/guides";
 import {
   calculateNextReview,
   computeCourseStats,
@@ -24,6 +25,8 @@ export function ArchDrillApp() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [customCourses, setCustomCourses] = useState<Course[]>([]);
   const [progressMap, setProgressMap] = useState<ProgressMap>({});
+  const [guideState, setGuideState] =
+    useState<GuideUserState>(EMPTY_GUIDE_STATE);
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     BUILTIN_COURSES[0].id
   );
@@ -58,12 +61,14 @@ export function ArchDrillApp() {
     setSyncing(true);
     setSyncError(null);
     try {
-      const [courses, progress] = await Promise.all([
+      const [courses, progress, guides] = await Promise.all([
         supabaseRepository.getCustomCourses(userId),
         supabaseRepository.getProgressMap(userId),
+        supabaseRepository.getGuideState(userId),
       ]);
       setCustomCourses(courses);
       setProgressMap(progress);
+      setGuideState(guides);
     } catch (err) {
       setSyncError(
         err instanceof Error ? err.message : "クラウド同期に失敗しました"
@@ -76,6 +81,7 @@ export function ArchDrillApp() {
   const loadLocalData = useCallback(() => {
     setCustomCourses(drillRepository.getCustomCourses());
     setProgressMap(drillRepository.getProgressMap());
+    setGuideState(drillRepository.getGuideState());
   }, []);
 
   useEffect(() => {
@@ -281,6 +287,45 @@ export function ArchDrillApp() {
     }
   }
 
+  function persistGuideState(next: GuideUserState) {
+    setGuideState(next);
+    if (user) {
+      supabaseRepository.saveGuideState(user.id, next).catch((err) => {
+        setSyncError(
+          err instanceof Error
+            ? err.message
+            : "ガイド状態のクラウド保存に失敗しました"
+        );
+      });
+    } else {
+      drillRepository.saveGuideState(next);
+    }
+  }
+
+  function handleToggleGuideRead(guideId: string) {
+    const exists = guideState.readIds.includes(guideId);
+    const readIds = exists
+      ? guideState.readIds.filter((id) => id !== guideId)
+      : [...guideState.readIds, guideId];
+    persistGuideState({ ...guideState, readIds });
+  }
+
+  function handleMarkGuideRead(guideId: string) {
+    if (guideState.readIds.includes(guideId)) return;
+    persistGuideState({
+      ...guideState,
+      readIds: [...guideState.readIds, guideId],
+    });
+  }
+
+  function handleToggleGuideBookmark(guideId: string) {
+    const exists = guideState.bookmarkedIds.includes(guideId);
+    const bookmarkedIds = exists
+      ? guideState.bookmarkedIds.filter((id) => id !== guideId)
+      : [...guideState.bookmarkedIds, guideId];
+    persistGuideState({ ...guideState, bookmarkedIds });
+  }
+
   function handleResetProgress(courseId: string) {
     if (!window.confirm("このコースの進捗・復習履歴をリセットしますか？"))
       return;
@@ -379,6 +424,7 @@ export function ArchDrillApp() {
           courses={allCourses}
           selectedCourse={selectedCourse}
           stats={stats}
+          guideState={guideState}
           theme={theme}
           userEmail={user?.email ?? null}
           syncing={syncing}
@@ -386,6 +432,9 @@ export function ArchDrillApp() {
           onToggleTheme={handleToggleTheme}
           onSelectCourse={setSelectedCourseId}
           onStartQuiz={handleStartQuiz}
+          onToggleGuideRead={handleToggleGuideRead}
+          onToggleGuideBookmark={handleToggleGuideBookmark}
+          onMarkGuideRead={handleMarkGuideRead}
           onOpenImport={() => setShowImportModal(true)}
           onOpenAuth={() => setShowAuthModal(true)}
           onDeleteCourse={handleDeleteCourse}

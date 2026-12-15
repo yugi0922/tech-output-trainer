@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  Bookmark,
   BookOpen,
   CheckCircle2,
   Clock,
   Cloud,
   CloudOff,
   Download,
+  ExternalLink,
+  FileText,
   Flame,
   Moon,
   Play,
@@ -19,6 +22,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Course } from "@/types/course";
+import { STUDY_GUIDES, type GuideUserState } from "@/data/guides";
 import type { CourseStats } from "@/lib/srs";
 import { CategoryRadarChart } from "./CategoryRadarChart";
 import { cn } from "@/lib/utils";
@@ -34,6 +38,7 @@ interface DashboardViewProps {
   courses: Course[];
   selectedCourse: Course;
   stats: CourseStats;
+  guideState: GuideUserState;
   theme: "dark" | "light";
   userEmail: string | null;
   syncing: boolean;
@@ -41,6 +46,9 @@ interface DashboardViewProps {
   onToggleTheme: () => void;
   onSelectCourse: (courseId: string) => void;
   onStartQuiz: (mode: QuizMode) => void;
+  onToggleGuideRead: (guideId: string) => void;
+  onToggleGuideBookmark: (guideId: string) => void;
+  onMarkGuideRead: (guideId: string) => void;
   onOpenImport: () => void;
   onOpenAuth: () => void;
   onDeleteCourse: (courseId: string) => void;
@@ -52,6 +60,7 @@ export function DashboardView({
   courses,
   selectedCourse,
   stats,
+  guideState,
   theme,
   userEmail,
   syncing,
@@ -59,6 +68,9 @@ export function DashboardView({
   onToggleTheme,
   onSelectCourse,
   onStartQuiz,
+  onToggleGuideRead,
+  onToggleGuideBookmark,
+  onMarkGuideRead,
   onOpenImport,
   onOpenAuth,
   onDeleteCourse,
@@ -454,6 +466,101 @@ export function DashboardView({
           </div>
         </section>
       </div>
+
+      {/* Catch-up Study Guides (HTML図解ライブラリ) */}
+      <section className="mt-6 rounded-2xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-[#f7931e]" />
+            <h3 className="text-sm font-semibold text-[var(--text-main)]">
+              キャッチアップ解説ガイド（図解・シーケンス付きHTML）
+            </h3>
+          </div>
+          <span className="text-xs text-[var(--text-muted)]">
+            読了 {guideState.readIds.length} / {STUDY_GUIDES.length} 本
+            {userEmail ? "（クラウド同期中）" : ""}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {STUDY_GUIDES.map((guide) => {
+            const isRead = guideState.readIds.includes(guide.id);
+            const isBookmarked = guideState.bookmarkedIds.includes(guide.id);
+            return (
+              <div
+                key={guide.id}
+                className="flex flex-col justify-between rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] p-4 transition hover:border-[#f7931e]/60"
+              >
+                <div>
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {guide.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onToggleGuideRead(guide.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition",
+                          isRead
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "border-[var(--border-main)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                        )}
+                        title="読了ステータスを切り替え"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        {isRead ? "読了" : "未読"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleGuideBookmark(guide.id)}
+                        className={cn(
+                          "rounded-md border p-1 transition",
+                          isBookmarked
+                            ? "border-[#f7931e]/50 bg-[var(--openid-soft)] text-[#f7931e]"
+                            : "border-[var(--border-main)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[#f7931e]"
+                        )}
+                        title="ブックマーク"
+                      >
+                        <Bookmark
+                          className="h-3.5 w-3.5"
+                          fill={isBookmarked ? "currentColor" : "none"}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                  <h4 className="text-sm font-bold text-[var(--text-main)]">
+                    {guide.title}
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                    {guide.summary}
+                  </p>
+                </div>
+
+                <div className="mt-3 pt-2 border-t border-[var(--border-main)]">
+                  <a
+                    href={guide.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => onMarkGuideRead(guide.id)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--openid-text)] hover:underline"
+                  >
+                    図解HTMLガイドを開く
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

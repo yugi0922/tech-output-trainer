@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OIDCにおけるログアウト設計の難しさ完全ガイド</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background-color: var(--background, #020617);
+      color: var(--foreground, #f1f5f9);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background,#020617)] text-[var(--foreground,#f1f5f9)] antialiased m-0 p-0">
+  <div class="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8 space-y-6">
+
+    <!-- Header -->
+    <header class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--primary,#818cf8)]">
+        <span class="rounded-full border border-[var(--border,#334155)] px-2.5 py-0.5">OIDC / SSO アーキテクチャ</span>
+        <span class="rounded-full border border-[var(--border,#334155)] px-2.5 py-0.5 text-[var(--muted-foreground,#94a3b8)]">キャッチアップ資料</span>
+      </div>
+      <h1 class="mt-3 text-xl sm:text-2xl font-bold tracking-tight">
+        OIDCにおけるログアウト設計の難しさ完全ガイド
+      </h1>
+      <p class="mt-2 text-sm leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+        シングルサインオン（SSO）では、ログイン状態が「各アプリ（RP）」と「認証基盤（IdP）」の複数箇所に分散します。
+        <strong>よくある失敗パターン</strong>から、現在の実務標準である <strong>RP-Initiated / Back-Channel Logout</strong> までをシーケンス図で整理します。
+      </p>
+    </header>
+
+    <!-- 1. 概要 -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6 space-y-4">
+      <div>
+        <h2 class="text-base font-bold">1. 概要：なぜ単独アプリより難しいのか？</h2>
+        <p class="mt-1.5 text-xs sm:text-sm leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+          単独のWebアプリなら「アプリのセッションCookieを1つ消すだけ」でログアウトが完了します。
+          しかし OIDC（SSO）環境では、ログイン状態（セッション）が<strong>同時に複数の場所</strong>に存在します。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--primary,#818cf8)]">場所 ①：アプリA（RP）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            アプリA独自のローカルセッション（Cookie / トークン）。ここを消しただけでは IdP 側が生きたまま残る。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--warning,#fbbf24)]">場所 ②：認証基盤（IdP / OP）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            「このブラウザは本人認証済み」という <strong>SSOセッション</strong>。これが残っているとパスワードなしで即座に再ログインできてしまう。
+          </p>
+        </div>
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--error,#f87171)]">場所 ③：別の連携アプリB（RP）</div>
+          <p class="mt-1 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            SSOでログイン済みの別アプリ。アプリAやIdPからログアウトしても、アプリBのローカルセッションは自動では消えない。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 用語集 -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6">
+      <h2 class="text-base font-bold">2. 押さえておくべき基本用語</h2>
+      <div class="mt-4 overflow-x-auto">
+        <table class="w-full min-w-[580px] border-collapse text-left text-xs">
+          <thead>
+            <tr class="border-b border-[var(--border,#1e293b)] text-[var(--muted-foreground,#94a3b8)]">
+              <th class="py-2 pr-3 font-semibold w-44">用語</th>
+              <th class="py-2 pl-3 font-semibold">意味・役割</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border,#1e293b)]">
+            <tr>
+              <td class="py-2.5 pr-3 font-mono font-bold">RP (Relying Party)</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">ログイン機能を利用する側の<strong>各アプリ</strong>（例：社内ポータル、勤怠、経費システム）。</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-mono font-bold">OP / IdP</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">認証を一元管理する<strong>認証サーバー</strong>（Auth0、Cognito、Okta、Google、Entra ID など）。</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-bold">ローカルセッション</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">各アプリ（RP）が個別に管理しているログイン状態（アプリ固有のCookieやRedisセッション）。</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-bold">SSOセッション</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">IdP側が保持しているログイン状態。これがある間は他アプリでもパスワード入力なしでログインできる。</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-mono font-bold text-[var(--primary,#818cf8)]">RP-Initiated Logout</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">アプリ側から IdP の <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">end_session_endpoint</code> へリダイレクトし、<strong>IdP側のSSOセッションも破棄する</strong>標準仕様。</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-mono font-bold text-[var(--warning,#fbbf24)]">Front-Channel Logout</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">IdPがブラウザ内の隠し <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">&lt;iframe&gt;</code> 経由で他アプリにログアウト通知する方式。<strong>サードパーティCookie規制により現在は非推奨傾向</strong>。</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 pr-3 font-mono font-bold text-[var(--success,#34d399)]">Back-Channel Logout</td>
+              <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">IdPがブラウザを介さず、<strong>サーバー間通信（POST）</strong>で他アプリへ Logout Token（JWT）を送り一斉ログアウトする現在の主流方式。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. シーケンス図で比べる「よくある失敗」と「解決策」 -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6">
+      <div class="flex flex-col gap-3 border-b border-[var(--border,#1e293b)] pb-4">
+        <div>
+          <h2 class="text-base font-bold">3. シーケンス図で理解する「よくある失敗」と「正しい設計」</h2>
+          <p class="mt-0.5 text-xs text-[var(--muted-foreground,#94a3b8)]">
+            タブを切り替えて、なぜ失敗が起きるのか・どうすれば安全にログアウトできるのかを比較できます
+          </p>
+        </div>
+        <div id="flow-tabs" class="flex flex-wrap gap-1.5">
+          <button type="button" data-flow="fail1" class="flow-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ❌ 失敗①：アプリだけ削除
+          </button>
+          <button type="button" data-flow="fail2" class="flow-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ❌ 失敗②：別アプリBが残存
+          </button>
+          <button type="button" data-flow="sol1" class="flow-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ✅ 解決①：RP-Initiated Logout
+          </button>
+          <button type="button" data-flow="sol2" class="flow-btn rounded-lg border border-[var(--border,#334155)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            ✅ 解決②：Back-Channel Logout
+          </button>
+        </div>
+      </div>
+
+      <!-- Flow Summary -->
+      <div id="flow-desc" class="mt-4 rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3.5 text-xs leading-relaxed"></div>
+
+      <!-- SVG Sequence Diagram -->
+      <div class="mt-3 rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-3 sm:p-4">
+        <div id="flow-svg" class="w-full overflow-x-auto"></div>
+      </div>
+
+      <!-- Extra Failure Note (Stateless JWT) -->
+      <div class="mt-4 rounded-xl border border-[var(--warning,#fbbf24)]/30 bg-[var(--background,#020617)] p-3.5 text-xs leading-relaxed">
+        <div class="font-bold text-[var(--warning,#fbbf24)]">よくある失敗③：ステートレスJWTの即時失効問題</div>
+        <p class="mt-1 text-[var(--muted-foreground,#94a3b8)]">
+          アプリ側でセッションDBを持たず「有効期限1時間のJWT」だけで認可している場合、ブラウザからJWTを消しても、万が一トークンが盗まれていた場合は<strong>残り時間のあいだAPIを叩き続けられてしまいます</strong>。
+        </p>
+      </div>
+    </section>
+
+    <!-- 4. 最近のベストプラクティス -->
+    <section class="rounded-2xl border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-5 sm:p-6 space-y-5">
+      <div>
+        <h2 class="text-base font-bold">4. 最近のベストプラクティス</h2>
+        <p class="mt-1 text-xs text-[var(--muted-foreground,#94a3b8)]">
+          実務では「要件に応じたスコープ選定」＋「Back-Channel / BFF連携」で設計します。
+        </p>
+      </div>
+
+      <!-- ① スコープ選定表 -->
+      <div>
+        <h3 class="text-xs font-bold text-[var(--primary,#818cf8)] mb-2">① まず「どこまで落とすか」を要件定義で決める</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[540px] border-collapse text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border,#1e293b)] text-[var(--muted-foreground,#94a3b8)]">
+                <th class="py-2 pr-3 font-semibold">サービスの性質</th>
+                <th class="py-2 px-3 font-semibold">推奨するログアウト範囲</th>
+                <th class="py-2 pl-3 font-semibold">理由・ポイント</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border,#1e293b)]">
+              <tr>
+                <td class="py-2.5 pr-3 font-bold">一般向けWebサービス<br/><span class="font-normal text-[var(--muted-foreground,#94a3b8)]">（Google/Appleログイン等）</span></td>
+                <td class="py-2.5 px-3 font-semibold text-[var(--primary,#818cf8)]">自アプリのローカルセッションのみ削除</td>
+                <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">ユーザーのGmailやYouTubeまで強制ログアウトさせると迷惑になるため。次回ログイン時に <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">prompt=select_account</code> を付けると親切。</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-bold">社内SSO・B2B SaaS・共有端末あり</td>
+                <td class="py-2.5 px-3 font-semibold text-[var(--success,#34d399)]">アプリ＋IdP（＋必要なら全連携アプリ）</td>
+                <td class="py-2.5 pl-3 text-[var(--muted-foreground,#94a3b8)]">共有PCでの自動再ログイン事故を防ぐため、<strong>RP-Initiated Logout</strong> と <strong>Back-Channel Logout</strong> を組み合わせる。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ② RP-Initiated Logout の呼び出し例 -->
+      <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+        <div class="text-xs font-bold text-[var(--primary,#818cf8)]">② IdPまで落とす標準：RP-Initiated Logout</div>
+        <p class="mt-1 text-xs leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+          自アプリのセッションを破棄した後、IdPの <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">end_session_endpoint</code> へリダイレクトします。
+        </p>
+        <div class="mt-2.5 rounded-lg border border-[var(--border,#1e293b)] bg-[var(--card,#0f172a)] p-3 font-mono text-xs overflow-x-auto text-[var(--code-foreground,#c7d2fe)]">
+          GET https://idp.example.com/logout<br/>
+          &nbsp;&nbsp;?id_token_hint=&lt;取得済みのID Token&gt;<br/>
+          &nbsp;&nbsp;&amp;post_logout_redirect_uri=https://app-a.example.com/logged-out
+        </div>
+      </div>
+
+      <!-- ③ & ④ モダン構成の2本柱 -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--success,#34d399)]">③ 一斉ログアウト（SLO）は Back-Channel 一択</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            Safari ITP や Chrome の<strong>サードパーティCookie規制</strong>により、隠し <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">&lt;iframe&gt;</code> を使う Front-Channel Logout は信頼性が低下しています。現在はブラウザに依存しないサーバー間POST（<strong>Back-Channel Logout</strong>）が標準です。
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-[var(--border,#1e293b)] bg-[var(--background,#020617)] p-4">
+          <div class="font-bold text-[var(--primary,#818cf8)]">④ サーバー側セッション（BFF）＋ sid 紐づけ</div>
+          <p class="mt-1.5 leading-relaxed text-[var(--muted-foreground,#94a3b8)]">
+            Back-Channel Logout を受け取っても、アプリ側が完全ステートレスJWTだと即座に消せません。アプリ側は <strong>Redis/DB のセッションストア（BFF + HttpOnly Cookie）</strong> に OIDC の <code class="font-mono text-[var(--code-foreground,#c7d2fe)]">sid</code>（Session ID）を紐づけて保存し、通知を受けたら即削除する構成が最も堅牢です。
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const FLOWS = {
+      fail1: {
+        title: "❌ 失敗①：アプリAのセッションだけ消してしまい「勝手に再ログイン」される",
+        badge: "危険：共有PCで他人になりすまし",
+        status: "error",
+        detail: "アプリAのCookieだけ消しても、IdP側のSSOセッションが生きたまま残る。別の人がログインボタンを押すとパスワード入力なしで前の人のアカウントに入ってしまう。",
+        actors: ["ブラウザ(共有PC)", "アプリA (RP)", "認証基盤 (IdP)"],
+        steps: [
+          { from: 0, to: 1, label: "1. 「ログアウト」をクリック", tone: "neutral" },
+          { from: 1, to: 1, label: "2. アプリAのCookieだけ削除（IdPへ通知なし）", tone: "warning" },
+          { from: 2, to: 2, label: "⚠️ IdPのSSOセッションはまだ生きている！", tone: "danger" },
+          { from: 0, to: 1, label: "3. 別の人が「ログイン」をクリック → 302でIdPへ", tone: "neutral" },
+          { from: 0, to: 2, label: "4. GET /authorize（IdPのCookieが自動送信）", tone: "danger" },
+          { from: 2, to: 0, label: "5. 認証済みとみなされ、パスワードなしで認可コード発行", tone: "danger", dashed: true },
+          { from: 0, to: 1, label: "6. ❌ 前の人のアカウントで勝手にログイン完了！", tone: "danger" }
+        ]
+      },
+      fail2: {
+        title: "❌ 失敗②：IdPまで消したのに「別のアプリB」がログインしたまま残る",
+        badge: "注意：不完全なSLO（Single Logout）",
+        status: "warning",
+        detail: "アプリAとIdPのセッションは消したが、すでにログイン済みの別アプリBへ通知する仕組みがないため、アプリBのローカルセッションが有効なまま残ってしまう。",
+        actors: ["ブラウザ", "アプリA (RP)", "認証基盤 (IdP)", "アプリB (RP)"],
+        steps: [
+          { from: 0, to: 1, label: "1. アプリAでログアウト（Aのセッション削除）", tone: "safe" },
+          { from: 0, to: 2, label: "2. IdPへリダイレクトしてSSOセッションも削除", tone: "safe" },
+          { from: 2, to: 3, label: "3. ⚠️ アプリBへのログアウト通知がない", tone: "warning", dashed: true },
+          { from: 0, to: 3, label: "4. ユーザーが別タブでアプリBを開く", tone: "neutral" },
+          { from: 3, to: 0, label: "5. ❌ アプリBのローカルCookieが有効なまま操作可能！", tone: "danger", dashed: true }
+        ]
+      },
+      sol1: {
+        title: "✅ 解決①：RP-Initiated Logout（アプリ＋IdPを確実に落とす標準）",
+        badge: "推奨：基本の標準ログアウト",
+        status: "success",
+        detail: "アプリAのローカルセッションを削除した後、IdPの end_session_endpoint へリダイレクトしてIdPのSSOセッションも破棄する。次回は必ずパスワード等の再認証が必要になる。",
+        actors: ["ブラウザ", "アプリA (RP)", "認証基盤 (IdP)"],
+        steps: [
+          { from: 0, to: 1, label: "1. 「ログアウト」をクリック", tone: "neutral" },
+          { from: 1, to: 1, label: "2. アプリAのローカルセッションを破棄", tone: "safe" },
+          { from: 1, to: 0, label: "3. 302 → IdP /logout?id_token_hint=...", tone: "safe", dashed: true },
+          { from: 0, to: 2, label: "4. GET /logout（IdPへログアウト要求）", tone: "safe" },
+          { from: 2, to: 2, label: "5. IdPのSSOセッションを完全に破棄！", tone: "safe" },
+          { from: 2, to: 0, label: "6. 302 → post_logout_redirect_uri へ安全に帰還", tone: "safe", dashed: true }
+        ]
+      },
+      sol2: {
+        title: "✅ 解決②：Back-Channel Logout（複数アプリ一斉ログアウトの決定版）",
+        badge: "最強：ブラウザ規制に左右されないSLO",
+        status: "success",
+        detail: "RP-Initiated Logout に加え、IdPから連携中の全アプリ（アプリB等）のバックエンドへ直接 Logout Token (JWT) を POST し、サーバー側セッションを即時削除する。",
+        actors: ["ブラウザ", "アプリA (RP)", "認証基盤 (IdP)", "アプリB (RP)"],
+        steps: [
+          { from: 0, to: 1, label: "1. ログアウト押下（Aのセッション削除）", tone: "safe" },
+          { from: 0, to: 2, label: "2. GET /logout（RP-Initiated Logout）", tone: "safe" },
+          { from: 2, to: 2, label: "3. IdPのSSOセッションを削除", tone: "safe" },
+          { from: 2, to: 3, label: "4. POST /backchannel-logout (Logout Token JWT)", tone: "safe" },
+          { from: 3, to: 3, label: "5. 署名検証し、対象sidのセッションをRedis/DBから即削除", tone: "safe" },
+          { from: 3, to: 2, label: "6. 200 OK", tone: "safe", dashed: true },
+          { from: 2, to: 0, label: "7. 302 → ログアウト完了（全アプリ安全に終了！）", tone: "safe", dashed: true }
+        ]
+      }
+    };
+
+    const STATUS_COLORS = {
+      error: "text-[var(--error,#f87171)]",
+      warning: "text-[var(--warning,#fbbf24)]",
+      success: "text-[var(--success,#34d399)]"
+    };
+
+    const TONE_HEX = {
+      danger: "#f87171",
+      warning: "#fbbf24",
+      safe: "#34d399",
+      neutral: "#94a3b8"
+    };
+
+    let currentFlow = "fail1";
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function buildSequenceSvg(actors, steps) {
+      const colWidth = 185;
+      const padX = 20;
+      const width = Math.max(580, actors.length * colWidth + padX * 2);
+      const headerY = 14;
+      const headerH = 34;
+      const startY = 82;
+      const rowH = 52;
+      const height = startY + steps.length * rowH + 20;
+
+      const xs = actors.map((_, i) => padX + colWidth * i + colWidth / 2);
+
+      const actorsSvg = actors
+        .map((name, i) => {
+          const cx = xs[i];
+          const boxW = Math.min(156, colWidth - 16);
+          return `
+            <line x1="${cx}" y1="${headerY + headerH}" x2="${cx}" y2="${height - 14}" stroke="#334155" stroke-width="1.5" stroke-dasharray="5,5" />
+            <rect x="${cx - boxW / 2}" y="${headerY}" width="${boxW}" height="${headerH}" rx="8" fill="#1e293b" stroke="#475569" stroke-width="1.2" />
+            <text x="${cx}" y="${headerY + 21}" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="700">${escapeHtml(name)}</text>
+          `;
+        })
+        .join("");
+
+      const stepsSvg = steps
+        .map((step, idx) => {
+          const y = startY + idx * rowH;
+          const color = TONE_HEX[step.tone] || TONE_HEX.neutral;
+          const x1 = xs[step.from];
+          const x2 = xs[step.to];
+          const dash = step.dashed ? 'stroke-dasharray="5,4"' : "";
+
+          if (step.from === step.to) {
+            const boxW = Math.min(width - 36, Math.max(250, step.label.length * 10.8 + 28));
+            const boxX = Math.max(12, Math.min(width - boxW - 12, x1 - boxW / 2));
+            return `
+              <rect x="${boxX}" y="${y - 16}" width="${boxW}" height="30" rx="7" fill="#0f172a" stroke="${color}" stroke-width="1.4" />
+              <text x="${boxX + boxW / 2}" y="${y + 3}" text-anchor="middle" fill="${color}" font-size="12" font-weight="600">${escapeHtml(step.label)}</text>
+            `;
+          }
+
+          const dir = x2 > x1 ? 1 : -1;
+          const endX = x2 - dir * 8;
+          const midX = (x1 + x2) / 2;
+          const arrowPts = `${x2},${y} ${endX},${y - 5} ${endX},${y + 5}`;
+          const labelW = Math.min(width - 24, step.label.length * 10.2 + 24);
+          const labelX = Math.max(10, Math.min(width - labelW - 10, midX - labelW / 2));
+
+          return `
+            <line x1="${x1}" y1="${y}" x2="${endX}" y2="${y}" stroke="${color}" stroke-width="2" ${dash} />
+            <polygon points="${arrowPts}" fill="${color}" />
+            <rect x="${labelX}" y="${y - 26}" width="${labelW}" height="21" rx="5" fill="#020617" fill-opacity="0.92" />
+            <text x="${labelX + labelW / 2}" y="${y - 11}" text-anchor="middle" fill="${color}" font-size="12" font-weight="600">${escapeHtml(step.label)}</text>
+          `;
+        })
+        .join("");
+
+      return `
+        <svg viewBox="0 0 ${width} ${height}" class="w-full min-w-[560px] h-auto block" role="img" aria-label="OIDCログアウトのシーケンス図">
+          ${actorsSvg}
+          ${stepsSvg}
+        </svg>
+      `;
+    }
+
+    function renderFlow() {
+      const f = FLOWS[currentFlow];
+      document.querySelectorAll(".flow-btn").forEach((btn) => {
+        const active = btn.dataset.flow === currentFlow;
+        btn.classList.toggle("bg-[var(--primary,#6366f1)]", active);
+        btn.classList.toggle("text-[var(--primary-foreground,#ffffff)]", active);
+        btn.classList.toggle("bg-[var(--background,#020617)]", !active);
+        btn.classList.toggle("text-[var(--foreground,#f1f5f9)]", !active);
+      });
+
+      document.getElementById("flow-desc").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-bold text-sm">${f.title}</div>
+          <span class="font-bold ${STATUS_COLORS[f.status]}">${f.badge}</span>
+        </div>
+        <p class="mt-1.5 text-[var(--muted-foreground,#94a3b8)]">${f.detail}</p>
+      `;
+
+      document.getElementById("flow-svg").innerHTML = buildSequenceSvg(f.actors, f.steps);
+    }
+
+    document.getElementById("flow-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".flow-btn");
+      if (btn) {
+        currentFlow = btn.dataset.flow;
+        renderFlow();
+      }
+    });
+
+    renderFlow();
+  </script>
+</body>
+</html>

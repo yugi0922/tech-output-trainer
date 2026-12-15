@@ -1,4 +1,5 @@
 import type { Course, ProgressMap, QuestionProgress } from "@/types/course";
+import { EMPTY_GUIDE_STATE, type GuideUserState } from "@/data/guides";
 import { makeProgressKey } from "./srs";
 
 /**
@@ -13,11 +14,14 @@ export interface DrillRepository {
   getProgressMap(): ProgressMap;
   saveQuestionProgress(progress: QuestionProgress): void;
   resetCourseProgress(courseId: string): void;
+  getGuideState(): GuideUserState;
+  saveGuideState(state: GuideUserState): void;
   exportAllData(): string;
 }
 
 const CUSTOM_COURSES_KEY = "arch_drill_custom_courses_v1";
 const PROGRESS_KEY = "arch_drill_progress_v1";
+const GUIDE_STATE_KEY = "arch_drill_guide_state_v1";
 
 class LocalStorageRepository implements DrillRepository {
   private isBrowser(): boolean {
@@ -88,6 +92,28 @@ class LocalStorageRepository implements DrillRepository {
       }
     }
     window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
+  }
+
+  getGuideState(): GuideUserState {
+    if (!this.isBrowser()) return EMPTY_GUIDE_STATE;
+    try {
+      const raw = window.localStorage.getItem(GUIDE_STATE_KEY);
+      if (!raw) return EMPTY_GUIDE_STATE;
+      const parsed = JSON.parse(raw) as Partial<GuideUserState>;
+      return {
+        readIds: Array.isArray(parsed.readIds) ? parsed.readIds : [],
+        bookmarkedIds: Array.isArray(parsed.bookmarkedIds)
+          ? parsed.bookmarkedIds
+          : [],
+      };
+    } catch {
+      return EMPTY_GUIDE_STATE;
+    }
+  }
+
+  saveGuideState(state: GuideUserState): void {
+    if (!this.isBrowser()) return;
+    window.localStorage.setItem(GUIDE_STATE_KEY, JSON.stringify(state));
   }
 
   exportAllData(): string {

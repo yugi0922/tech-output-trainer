@@ -1,6 +1,9 @@
 import type { Course, ProgressMap, QuestionProgress } from "@/types/course";
+import { EMPTY_GUIDE_STATE, type GuideUserState } from "@/data/guides";
 import { getSupabaseClient } from "./supabase";
 import { makeProgressKey } from "./srs";
+
+const GUIDE_STATE_COURSE_ID = "__guide_state__";
 
 interface ProgressRow {
   user_id: string;
@@ -54,7 +57,7 @@ export const supabaseRepository = {
 
     const { data, error } = await client
       .from("custom_courses")
-      .select("course_data, created_at")
+      .select("course_id, course_data, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: true });
 
@@ -62,10 +65,12 @@ export const supabaseRepository = {
       throw new Error(`カスタム教材の取得に失敗しました: ${error.message}`);
     }
 
-    return (data ?? []).map((row) => ({
-      ...(row.course_data as Course),
-      isBuiltin: false,
-    }));
+    return (data ?? [])
+      .filter((row) => !String(row.course_id).startsWith("__"))
+      .map((row) => ({
+        ...(row.course_data as Course),
+        isBuiltin: false,
+      }));
   },
 
   async saveCustomCourse(userId: string, course: Course): Promise<void> {
@@ -163,6 +168,44 @@ export const supabaseRepository = {
 
     if (error) {
       throw new Error(`進捗のリセットに失敗しました: ${error.message}`);
+    }
+  },
+
+  async getGuideState(userId: string): Promise<GuideUserState> {
+    const client = getSupabaseClient();
+    if (!client) return EMPTY_GUIDE_STATE;
+
+    const { data, error } = await client
+      .from("custom_courses")
+      .select("course_data")
+      .eq("user_id", userId)
+      .eq("course_id", GUIDE_STATE_COURSE_ID)
+      .maybeSingle();
+
+    if (error || !data?.course_data) return EMPTY_GUIDE_STATE;
+    const raw = data.course_data as Partial<GuideUserState>;
+    return {
+      readIds: Array.isArray(raw.readIds) ? raw.readIds : [],
+      bookmarkedIds: Array.isArray(raw.bookmarkedIds) ? raw.bookmarkedIds : [],
+    };
+  },
+
+  async saveGuideState(userId: string, state: GuideUserState): Promise<void> {
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const { error } = await client.from("custom_courses").upsert(
+      {
+        user_id: userId,
+        course_id: GUIDE_STATE_COURSE_ID,
+        course_data: state,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,course_id" }
+    );
+
+    if (error) {
+      throw new Error(`ガイド状態の保存に失敗しました: ${error.message}`);
     }
   },
 
