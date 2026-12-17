@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   BookMarked,
+  BookOpen,
   CheckCircle2,
   Compass,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   Lightbulb,
   Link2,
   ListOrdered,
+  Loader2,
   Moon,
   RotateCcw,
   Search,
@@ -20,6 +22,7 @@ import {
   Sparkles,
   Sun,
   Trophy,
+  Wand2,
   XCircle,
 } from "lucide-react";
 import type {
@@ -28,6 +31,7 @@ import type {
   Question,
   ReviewRating,
 } from "@/types/course";
+import type { StudyGuide } from "@/data/guides";
 import {
   calculateNextReview,
   formatIntervalLabel,
@@ -40,6 +44,8 @@ interface QuizSessionViewProps {
   course: Course;
   questions: Question[];
   progressMap: ProgressMap;
+  availableGuides: StudyGuide[];
+  isLoggedIn: boolean;
   theme: "dark" | "light";
   onToggleTheme: () => void;
   onRecordAnswer: (
@@ -47,6 +53,8 @@ interface QuizSessionViewProps {
     isCorrect: boolean,
     rating: ReviewRating
   ) => void;
+  onGenerateGuide: (question: Question, categoryName: string) => Promise<void>;
+  onOpenGuide: (guide: StudyGuide) => void;
   onRetryQuestions: (retryQuestions: Question[]) => void;
   onExit: () => void;
 }
@@ -115,9 +123,13 @@ export function QuizSessionView({
   course,
   questions,
   progressMap,
+  availableGuides,
+  isLoggedIn,
   theme,
   onToggleTheme,
   onRecordAnswer,
+  onGenerateGuide,
+  onOpenGuide,
   onRetryQuestions,
   onExit,
 }: QuizSessionViewProps) {
@@ -137,6 +149,8 @@ export function QuizSessionView({
   const [showHint, setShowHint] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
+  const [generatingGuide, setGeneratingGuide] = useState(false);
+  const [guideError, setGuideError] = useState<string | null>(null);
   const [sessionResults, setSessionResults] = useState<
     Array<{ question: Question; isCorrect: boolean }>
   >([]);
@@ -366,6 +380,27 @@ export function QuizSessionView({
     setShowHint(false);
     setSubmitted(false);
     setIsCorrect(false);
+    setGuideError(null);
+  }
+
+  const existingGuideForQuestion = useMemo(() => {
+    if (!question) return undefined;
+    return availableGuides.find((g) => g.questionId === question.id);
+  }, [availableGuides, question]);
+
+  async function handleGenerateClick() {
+    if (!question || generatingGuide) return;
+    setGeneratingGuide(true);
+    setGuideError(null);
+    try {
+      await onGenerateGuide(question, categoryName);
+    } catch (err) {
+      setGuideError(
+        err instanceof Error ? err.message : "解説ガイドの生成に失敗しました"
+      );
+    } finally {
+      setGeneratingGuide(false);
+    }
   }
 
   // Session Completed View
@@ -1301,6 +1336,59 @@ export function QuizSessionView({
                     )}
                   </div>
                 </div>
+              )}
+            </div>
+
+            {/* Deep-Dive AI Guide Creation / Open Button */}
+            <div className="rounded-xl border border-[#f7931e]/35 bg-[var(--openid-soft)] p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="text-xs font-bold text-[var(--openid-text)]">
+                    もっと深く理解したいですか？
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    {existingGuideForQuestion
+                      ? "この問題の深掘り解説ガイド（図解HTML）がマイガイドに保存されています。"
+                      : isLoggedIn
+                      ? "AIがこの問題の前提用語・シーケンス図・比較表付きの解説HTMLを作成し、マイガイドへ保存します。"
+                      : "ログインすると、AIで自分専用の深掘り解説ガイド（HTML）を作成・保存できます。"}
+                  </p>
+                </div>
+
+                {existingGuideForQuestion ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenGuide(existingGuideForQuestion)}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#f7931e] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--openid-hover)]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    深掘り解説ガイドを開く
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!isLoggedIn || generatingGuide}
+                    onClick={handleGenerateClick}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#f7931e] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--openid-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {generatingGuide ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        AIで解説HTMLを作成中...
+                      </>
+                    ) : (
+                      <>
+                        <Wand2 className="h-3.5 w-3.5" />
+                        深掘り解説ガイドを作成
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+              {guideError && (
+                <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-300">
+                  {guideError}
+                </p>
               )}
             </div>
 

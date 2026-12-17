@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { BUILTIN_COURSES } from "@/data/oauth-oidc-course";
-import { EMPTY_GUIDE_STATE, type GuideUserState } from "@/data/guides";
+import {
+  BUILTIN_STUDY_GUIDES,
+  EMPTY_GUIDE_STATE,
+  type GuideUserState,
+  type StudyGuide,
+} from "@/data/guides";
 import {
   calculateNextReview,
   computeCourseStats,
@@ -18,6 +23,7 @@ import { DashboardView, type QuizMode } from "./DashboardView";
 import { QuizSessionView } from "./QuizSessionView";
 import { ImportModal } from "./ImportModal";
 import { AuthModal } from "./AuthModal";
+import { GuideViewerModal } from "./GuideViewerModal";
 
 export function ArchDrillApp() {
   const [user, setUser] = useState<User | null>(null);
@@ -25,8 +31,10 @@ export function ArchDrillApp() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [customCourses, setCustomCourses] = useState<Course[]>([]);
   const [progressMap, setProgressMap] = useState<ProgressMap>({});
+  const [userGuides, setUserGuides] = useState<StudyGuide[]>([]);
   const [guideState, setGuideState] =
     useState<GuideUserState>(EMPTY_GUIDE_STATE);
+  const [viewingGuide, setViewingGuide] = useState<StudyGuide | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     BUILTIN_COURSES[0].id
   );
@@ -61,14 +69,16 @@ export function ArchDrillApp() {
     setSyncing(true);
     setSyncError(null);
     try {
-      const [courses, progress, guides] = await Promise.all([
+      const [courses, progress, guidesState, savedGuides] = await Promise.all([
         supabaseRepository.getCustomCourses(userId),
         supabaseRepository.getProgressMap(userId),
         supabaseRepository.getGuideState(userId),
+        supabaseRepository.getUserGuides(userId),
       ]);
       setCustomCourses(courses);
       setProgressMap(progress);
-      setGuideState(guides);
+      setGuideState(guidesState);
+      setUserGuides(savedGuides);
     } catch (err) {
       setSyncError(
         err instanceof Error ? err.message : "クラウド同期に失敗しました"
@@ -82,6 +92,7 @@ export function ArchDrillApp() {
     setCustomCourses(drillRepository.getCustomCourses());
     setProgressMap(drillRepository.getProgressMap());
     setGuideState(drillRepository.getGuideState());
+    setUserGuides([]);
   }, []);
 
   useEffect(() => {
@@ -141,6 +152,16 @@ export function ArchDrillApp() {
     () => computeCourseStats(selectedCourse, progressMap),
     [selectedCourse, progressMap]
   );
+
+  const visibleGuides = useMemo(() => {
+    if (!user) return [];
+    const ownerEmail = process.env.NEXT_PUBLIC_OWNER_EMAIL?.trim().toLowerCase();
+    const includeBuiltin =
+      !ownerEmail || user.email?.toLowerCase() === ownerEmail;
+    return includeBuiltin
+      ? [...userGuides, ...BUILTIN_STUDY_GUIDES]
+      : userGuides;
+  }, [user, userGuides]);
 
   const localDataCount = useMemo(() => {
     if (!hydrated) return { courses: 0, progress: 0 };
@@ -326,6 +347,68 @@ export function ArchDrillApp() {
     persistGuideState({ ...guideState, bookmarkedIds });
   }
 
+  function handleOpenGuide(guide: StudyGuide) {
+    setViewingGuide(guide);
+    handleMarkGuideRead(guide.id);
+  }
+
+  function handleDeleteGuide(guideId: string) {
+    if (!user) return;
+    if (!window.confirm("このAI生成解説ガイドを削除しますか？")) return;
+    setUserGuides((prev) => prev.filter((g) => g.id !== guideId));
+    supabaseRepository.deleteUserGuide(user.id, guideId).catch((err) => {
+      setSyncError(
+        err instanceof Error ? err.message : "ガイドの削除に失敗しました"
+      );
+    });
+  }
+
+  async function handleGenerateGuide(question: Question, categoryName: string) {
+    const client = getSupabaseClient();
+    if (!client || !user) {
+      throw new Error("解説ガイドの生成にはログインが必要です。");
+    }
+    const { data: sessionData } = await client.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      throw new Error("認証トークンを取得できませんでした。再ログインしてください。");
+    }
+
+    const res = await fetch("/api/generate-guide", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        courseTitle: selectedCourse.title,
+        categoryName,
+        question,
+      }),
+    });
+
+    const data = (await res.json()) as { htmlContent?: string; error?: string };
+    if (!res.ok || !data.htmlContent) {
+      throw new Error(data.error ?? "解説ガイドの生成に失敗しました。");
+    }
+
+    const newGuide: StudyGuide = {
+      id: `ai-${question.id}-${Date.now()}`,
+      courseId: selectedCourse.id,
+      questionId: question.id,
+      title: `${question.title} — 深掘り解説ガイド`,
+      summary: question.whyItMatters ?? question.explanation.slice(0, 110),
+      htmlContent: data.htmlContent,
+      tags: [categoryName, "AI生成HTML"],
+      isGenerated: true,
+      createdAt: new Date().toISOString(),
+    };
+
+    await supabaseRepository.saveUserGuide(user.id, newGuide);
+    setUserGuides((prev) => [newGuide, ...prev]);
+    handleOpenGuide(newGuide);
+  }
+
   function handleResetProgress(courseId: string) {
     if (!window.confirm("このコースの進捗・復習履歴をリセットしますか？"))
       return;
@@ -413,9 +496,13 @@ export function ArchDrillApp() {
           course={selectedCourse}
           questions={activeQuestions}
           progressMap={progressMap}
+          availableGuides={visibleGuides}
+          isLoggedIn={Boolean(user)}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onRecordAnswer={handleRecordAnswer}
+          onGenerateGuide={handleGenerateGuide}
+          onOpenGuide={handleOpenGuide}
           onRetryQuestions={handleRetryQuestions}
           onExit={() => setActiveQuestions(null)}
         />
@@ -424,6 +511,7 @@ export function ArchDrillApp() {
           courses={allCourses}
           selectedCourse={selectedCourse}
           stats={stats}
+          guides={visibleGuides}
           guideState={guideState}
           theme={theme}
           userEmail={user?.email ?? null}
@@ -432,14 +520,22 @@ export function ArchDrillApp() {
           onToggleTheme={handleToggleTheme}
           onSelectCourse={setSelectedCourseId}
           onStartQuiz={handleStartQuiz}
+          onOpenGuide={handleOpenGuide}
+          onDeleteGuide={handleDeleteGuide}
           onToggleGuideRead={handleToggleGuideRead}
           onToggleGuideBookmark={handleToggleGuideBookmark}
-          onMarkGuideRead={handleMarkGuideRead}
           onOpenImport={() => setShowImportModal(true)}
           onOpenAuth={() => setShowAuthModal(true)}
           onDeleteCourse={handleDeleteCourse}
           onResetProgress={handleResetProgress}
           onExportData={handleExportData}
+        />
+      )}
+
+      {viewingGuide && (
+        <GuideViewerModal
+          guide={viewingGuide}
+          onClose={() => setViewingGuide(null)}
         />
       )}
 

@@ -1,9 +1,14 @@
 import type { Course, ProgressMap, QuestionProgress } from "@/types/course";
-import { EMPTY_GUIDE_STATE, type GuideUserState } from "@/data/guides";
+import {
+  EMPTY_GUIDE_STATE,
+  type GuideUserState,
+  type StudyGuide,
+} from "@/data/guides";
 import { getSupabaseClient } from "./supabase";
 import { makeProgressKey } from "./srs";
 
 const GUIDE_STATE_COURSE_ID = "__guide_state__";
+const USER_GUIDE_PREFIX = "__user_guide__:";
 
 interface ProgressRow {
   user_id: string;
@@ -206,6 +211,61 @@ export const supabaseRepository = {
 
     if (error) {
       throw new Error(`ガイド状態の保存に失敗しました: ${error.message}`);
+    }
+  },
+
+  async getUserGuides(userId: string): Promise<StudyGuide[]> {
+    const client = getSupabaseClient();
+    if (!client) return [];
+
+    const { data, error } = await client
+      .from("custom_courses")
+      .select("course_id, course_data, created_at")
+      .eq("user_id", userId)
+      .like("course_id", `${USER_GUIDE_PREFIX}%`)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      throw new Error(`マイガイドの取得に失敗しました: ${error.message}`);
+    }
+
+    return (data ?? []).map((row) => ({
+      ...(row.course_data as StudyGuide),
+      isGenerated: true,
+    }));
+  },
+
+  async saveUserGuide(userId: string, guide: StudyGuide): Promise<void> {
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const { error } = await client.from("custom_courses").upsert(
+      {
+        user_id: userId,
+        course_id: `${USER_GUIDE_PREFIX}${guide.id}`,
+        course_data: { ...guide, isGenerated: true },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,course_id" }
+    );
+
+    if (error) {
+      throw new Error(`解説ガイドの保存に失敗しました: ${error.message}`);
+    }
+  },
+
+  async deleteUserGuide(userId: string, guideId: string): Promise<void> {
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    const { error } = await client
+      .from("custom_courses")
+      .delete()
+      .eq("user_id", userId)
+      .eq("course_id", `${USER_GUIDE_PREFIX}${guideId}`);
+
+    if (error) {
+      throw new Error(`解説ガイドの削除に失敗しました: ${error.message}`);
     }
   },
 
