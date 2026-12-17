@@ -384,6 +384,7 @@ export function ArchDrillApp() {
         courseTitle: selectedCourse.title,
         categoryName,
         question,
+        theme,
       }),
     });
 
@@ -535,6 +536,7 @@ export function ArchDrillApp() {
       {viewingGuide && (
         <GuideViewerModal
           guide={viewingGuide}
+          theme={theme}
           onClose={() => setViewingGuide(null)}
         />
       )}

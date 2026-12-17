@@ -8,10 +8,16 @@ interface GenerateGuideRequest {
   courseTitle: string;
   categoryName: string;
   question: Question;
+  theme?: "light" | "dark";
 }
 
 function buildGuidePrompt(body: GenerateGuideRequest): string {
-  const { courseTitle, categoryName, question } = body;
+  const { courseTitle, categoryName, question, theme = "light" } = body;
+  const isLight = theme === "light";
+
+  const themeInstruction = isLight
+    ? `モダンな**ライトテーマ**（OpenID Foundation公式風：ページ背景 \`#f8fafc\`、カード背景 \`#ffffff\`、枠線 \`#e2e8f0\`、見出し・本文 \`#0f172a\`、補足文字 \`#475569\`、アクセント \`#f7931e\`）で清潔感・高コントラストにスタイリングしてください。インラインSVGの背景も白〜薄いグレー（\`#ffffff\` / \`#f8fafc\`）、文字色は濃いスレート（\`#0f172a\`）にして読みやすくしてください。`
+    : `モダンな**ダークテーマ**（ページ背景 \`#0b0e14\`、カード背景 \`#121721\`、枠線 \`#232c3d\`、本文 \`#f3f4f6\`、補足文字 \`#9ca3af\`、アクセント \`#f7931e\`）でレスポンシブにスタイリングしてください。インラインSVGの文字も明るい色で高コントラストにしてください。`;
 
   return `あなたはソフトウェアアーキテクチャおよびセキュリティの専門講師です。
 以下の学習問題について、エンジニアが「なぜこの仕組みが必要なのか・どういう流れで動くのか」を完全に理解できる **1枚完結のインタラクティブ解説HTML** を作成してください。
@@ -29,7 +35,7 @@ function buildGuidePrompt(body: GenerateGuideRequest): string {
 
 # HTML作成ルール（厳守）
 1. **完全なHTML文書のみ** を出力してください（\`\`\`html などのMarkdownコードフェンスや前後の挨拶文は一切書かないでください）。
-2. \`<head>\` に \`<script src="https://cdn.tailwindcss.com"></script>\` を読み込み、モダンなダークテーマ（背景 \`#0b0e14\`、カード \`#121721\`、枠線 \`#232c3d\`、アクセント \`#f7931e\`）でレスポンシブにスタイリングしてください。外部CDNは Tailwind のみ使用してください。
+2. \`<head>\` に \`<script src="https://cdn.tailwindcss.com"></script>\` を読み込み、${themeInstruction} 外部CDNは Tailwind のみ使用してください。
 3. 以下の5セクションを分かりやすく構成してください：
    - **1. 課題概要**（なぜこれが問題になるのか・本質を30秒で掴む）
    - **2. 前提の用語**（登場する専門用語を初心者にも分かる言葉でカード整理）

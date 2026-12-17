@@ -5,13 +5,22 @@ import type { StudyGuide } from "@/data/guides";
 
 interface GuideViewerModalProps {
   guide: StudyGuide;
+  theme: "dark" | "light";
   onClose: () => void;
 }
 
-export function GuideViewerModal({ guide, onClose }: GuideViewerModalProps) {
+export function GuideViewerModal({
+  guide,
+  theme,
+  onClose,
+}: GuideViewerModalProps) {
+  const themedHref = guide.href
+    ? `${guide.href}${guide.href.includes("?") ? "&" : "?"}theme=${theme}`
+    : undefined;
+
   function handleOpenNewTab() {
-    if (guide.href) {
-      window.open(guide.href, "_blank", "noopener,noreferrer");
+    if (themedHref) {
+      window.open(themedHref, "_blank", "noopener,noreferrer");
       return;
     }
     if (guide.htmlContent) {
@@ -80,7 +89,7 @@ export function GuideViewerModal({ guide, onClose }: GuideViewerModalProps) {
         </div>
 
         {/* HTML Content Frame */}
-        <div className="flex-1 bg-[#0b0e14]">
+        <div className="flex-1 bg-[var(--bg-page)]">
           {guide.htmlContent ? (
             <iframe
               title={guide.title}
@@ -88,10 +97,10 @@ export function GuideViewerModal({ guide, onClose }: GuideViewerModalProps) {
               sandbox="allow-scripts"
               className="h-full w-full border-0"
             />
-          ) : guide.href ? (
+          ) : themedHref ? (
             <iframe
               title={guide.title}
-              src={guide.href}
+              src={themedHref}
               className="h-full w-full border-0"
             />
           ) : null}

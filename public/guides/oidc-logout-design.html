@@ -5,7 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OIDCにおけるログアウト設計の難しさ完全ガイド</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <script>
+    if (new URLSearchParams(window.location.search).get("theme") === "light") {
+      document.documentElement.classList.add("light");
+    }
+  </script>
   <style>
+    html.light {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --code-foreground: #c25900;
+      --primary: #f7931e;
+      --primary-foreground: #ffffff;
+      --error: #dc2626;
+      --warning: #b45309;
+      --success: #059669;
+    }
+    html.light svg line[stroke="#334155"] { stroke: #cbd5e1; }
+    html.light svg rect[fill="#1e293b"] { fill: #ffffff; stroke: #f7931e; }
+    html.light svg text[fill="#f1f5f9"] { fill: #0f172a; }
+    html.light svg rect[fill="#0f172a"], html.light svg rect[fill="#020617"] { fill: #ffffff; }
+    html.light svg text[fill="#f87171"] { fill: #dc2626; }
+    html.light svg text[fill="#fbbf24"] { fill: #b45309; }
+    html.light svg text[fill="#34d399"] { fill: #059669; }
+    html.light svg text[fill="#94a3b8"] { fill: #475569; }
     body {
       background-color: var(--background, #020617);
       color: var(--foreground, #f1f5f9);
